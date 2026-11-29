@@ -6,6 +6,9 @@ name: Startup R28 plant and zombie special functions - scoped real Unity
       cases:
         type: string
         default: ''
+      desktop_ui:
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -378,8 +381,12 @@ jobs:
         UNITY="$(cat "$OUT/unity-path.txt")"
         PROJECT="$(cat "$OUT/project-path.txt")"
         python3 scripts/actions/stage_startup_r28_prefabs.py "$PROJECT" "$RUNNER_TEMP/r28-prepared-prefabs"
+        if [ '${{ inputs.desktop_ui }}' = true ]; then
+          cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
+        fi
         "$UNITY" -batchmode -nographics -quit -projectPath "$PROJECT" -logFile "$OUT/evidence/special-prefab-import.log"
     - name: Run one real Unity special-functions batch on original prefab clones
+      if: ${{ !inputs.desktop_ui }}
       shell: bash
       env:
         GODSPVZ_SPECIAL_EVIDENCE: ${{ runner.temp }}/stage9-startup-r2/evidence
@@ -428,6 +435,21 @@ jobs:
         PY
 
         '
+    - name: Run MainMenu, almanac and board round trip through desktop input
+      if: inputs.desktop_ui
+      shell: bash
+      env:
+        GODSPVZ_GAMEPLAY_ROUTE: desktop_ui
+        LIBGL_ALWAYS_SOFTWARE: '1'
+      run: |
+        set -euo pipefail
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends xdotool openbox imagemagick dbus-x11
+        OUT="$RUNNER_TEMP/stage9-startup-r2"
+        UNITY="$(cat "$OUT/unity-path.txt")"
+        PROJECT="$(cat "$OUT/project-path.txt")"
+        xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
+        timeout --signal=TERM 550s xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-ui"
     - name: Return Personal seat
       if: always()
       shell: bash
@@ -452,3 +474,16 @@ jobs:
         retention-days: 90
         include-hidden-files: true
         compression-level: 6
+    - name: Upload actual desktop UI observations and screenshots
+      if: always() && inputs.desktop_ui
+      uses: actions/upload-artifact@v4
+      with:
+        name: STARTUP-R28-DESKTOP-UI
+        path: |
+          ${{ runner.temp }}/stage9-startup-r2/desktop-ui/GAMEPLAY-RESULT.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-ui/HOST-RESULT.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-ui/COMBAT-EVENTS.jsonl
+          ${{ runner.temp }}/stage9-startup-r2/desktop-ui/BATTLE-STATE.jsonl
+          ${{ runner.temp }}/stage9-startup-r2/desktop-ui/screens/
+        if-no-files-found: warn
+        retention-days: 90

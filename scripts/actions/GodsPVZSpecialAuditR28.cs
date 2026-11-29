@@ -118,14 +118,17 @@ public static class GodsPVZSpecialAuditR28 {
    var z=Clone("Zombie", "snowbeast", 13);Set(z,"targetDevice",New("Device"));NewList(z,"path");Call(z,"ZC_SnowbeastImpactReset");Equal("targetDeviceNull",Read(z,"targetDevice")==null,true);Equal("pathNull",Read(z,"path")==null,true);
   });
  }
- public static void Begin(){
-  folder=Environment.GetEnvironmentVariable("GODSPVZ_SPECIAL_EVIDENCE");Directory.CreateDirectory(folder);report=new Report();Save();
+ public static void PrepareResources(){
   // Reuse only the established work-copy resource preparation, not its whole
   // scene/prefab inventory and acceptance tests.
   var preparation=typeof(GodsPVZSpecialAuditR28).Assembly.GetType("GodsPVZStartupAudit",true);var prepReport=Activator.CreateInstance(preparation.GetNestedType("Report"));
   preparation.GetMethod("ImportOfficialTmpResources",BF).Invoke(null,null);
   foreach(string method in new[]{"RebindOfficialShaders","RestoreOriginalEmptyFontAtlases","PreserveFontAtlases"})preparation.GetMethod(method,BF).Invoke(null,new[]{prepReport});
   AssetDatabase.SaveAssets();AssetDatabase.Refresh();
+ }
+ public static void Begin(){
+  folder=Environment.GetEnvironmentVariable("GODSPVZ_SPECIAL_EVIDENCE");Directory.CreateDirectory(folder);report=new Report();Save();
+  PrepareResources();
   game=Assembly.Load("GodsPVZRuntime1");report.candidate_sha256=Sha(game.Location);report.sdk_sha256=Sha(Assembly.Load("Unity.VisualScripting.Core").Location);
   plan=JsonUtility.FromJson<Plan>(File.ReadAllText(Environment.GetEnvironmentVariable("GODSPVZ_SPECIAL_PLAN")));Save();
   SessionState.SetString(Started,DateTime.UtcNow.Ticks.ToString());SessionState.SetBool(Active,true);Attach();EditorSceneManager.OpenScene("Assets/Scenes/MainMenu.unity",OpenSceneMode.Single);EditorApplication.isPlaying=true;
