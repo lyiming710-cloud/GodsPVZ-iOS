@@ -18,6 +18,8 @@ public static class GodsPVZSpecialAuditR28 {
   public List<Case> cases=new List<Case>();public List<Log> errors=new List<Log>(),warnings=new List<Log>();
  }
  static Report report;static Assembly game;static string folder;static GameObject root;static Case current;static Plan plan;
+ static readonly string[] SelectedCases = (Environment.GetEnvironmentVariable("GODSPVZ_SPECIAL_CASES") ?? "")
+  .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
  static Type T(string n){return game.GetType(n,true);}
  static object Read(object o,string n){return o.GetType().GetField(n,BF).GetValue(o);}
  static void Set(object o,string n,object v){var f=o.GetType().GetField(n,BF);f.SetValue(o,f.FieldType.IsEnum?Enum.ToObject(f.FieldType,v):v);}
@@ -30,7 +32,7 @@ public static class GodsPVZSpecialAuditR28 {
  static string Sha(string p){using(var s=SHA256.Create())return BitConverter.ToString(s.ComputeHash(File.ReadAllBytes(p))).Replace("-","").ToLowerInvariant();}
  static void Save(){File.WriteAllText(Path.Combine(folder,"R28-ACTUAL-SPECIAL-FUNCTIONS.json"),JsonUtility.ToJson(report,true));}
  static void LogMessage(string m,string stack,LogType t){if(report==null)return;var row=new Log{type=t.ToString(),message=m,stack=stack};if(t==LogType.Error||t==LogType.Exception||t==LogType.Assert)report.errors.Add(row);else if(t==LogType.Warning)report.warnings.Add(row);}
- static void RunCase(string n,string setup,Action action){current=new Case{name=n,setup=setup};report.cases.Add(current);try{action();current.status="PASS_CONTROLLED_SCOPE";}catch(Exception e){while(e is TargetInvocationException&&e.InnerException!=null)e=e.InnerException;current.status="FAIL";current.exception=e.ToString();}Save();}
+ static void RunCase(string n,string setup,Action action){if(SelectedCases.Length!=0&&!SelectedCases.Contains(n))return;current=new Case{name=n,setup=setup};report.cases.Add(current);try{action();current.status="PASS_CONTROLLED_SCOPE";}catch(Exception e){while(e is TargetInvocationException&&e.InnerException!=null)e=e.InnerException;current.status="FAIL";current.exception=e.ToString();}Save();}
  static object New(string name){var t=T(name);if(typeof(Component).IsAssignableFrom(t)){var go=new GameObject("SpecialFixture-"+name);go.transform.SetParent(root.transform,false);return go.AddComponent(t);}return Activator.CreateInstance(t);}
  static IList NewList(object owner,string field){var list=(IList)Activator.CreateInstance(owner.GetType().GetField(field,BF).FieldType);Set(owner,field,list);return list;}
  static Component Clone(string owner, string resourceName, int id) {
@@ -47,7 +49,7 @@ public static class GodsPVZSpecialAuditR28 {
   if (owner == "Plant")
    Call(unit, "Awake");
   if (resourceName == "snowbeast")
-   Set(unit, "animator", ((GameObject)Read(unit, "animationGroup")).GetComponent<Animator>());
+   Set(unit, "animator", unit.GetComponent<Animator>());
   Set(unit, "buffManager", New("BuffManager"));
   return unit;
  }
@@ -73,9 +75,29 @@ public static class GodsPVZSpecialAuditR28 {
    var p=Clone("Plant", "chomperviking", 6);Set(p,"order",1);Set(p,"maxHealthPoint",1000f);Set(p,"pT_chomperviking_barrelsPoint",900f);Set(p,"pT_chomperviking_devourPoint",1300f);Set(p,"pC_chomperviking_devour",true);Call(p,"PC_ChompervikingDevourEnd");Equal("barrels",F(p,"pT_chomperviking_barrelsPoint"),2000f);Equal("devourPoint",F(p,"pT_chomperviking_devourPoint"),0f);Equal("devouring",Read(p,"pC_chomperviking_devour"),false);
   });
   RunCase("sunflower_heals_three_by_three_with_actual_damage_text","Original sunflower and sniper prefabs; controlled 3x3 Map/Rows/Grids; each neighbor HP100/1000; ATK50",()=>{
-   var p=Clone("Plant", "sunflower", 1);Set(p,"attackPoint",50f);Set(p,"GridX",1);Set(p,"GridY",1);var board=New("Board");var map=New("Map");Set(board,"map",map);Set(p,"board",board);var rows=NewList(map,"rows");var targets=new List<object>();
-   for(int y=0;y<3;y++){var row=New("Row");var grids=NewList(row,"grids");rows.Add(row);for(int x=0;x<3;x++){var grid=New("Grid");var n=Clone("Plant", "peasniper", 0);Set(n,"healthPoint",100f);Set(n,"maxHealthPoint",1000f);Set(grid,"plant_common",n);grids.Add(grid);targets.Add(n);}}
-   var atk=Convert.ToSingle(Call(p,"GetATK"));Equal("effectiveATK",atk,50f);Call(p,"PC_SunflowerHeal");for(int i=0;i<targets.Count;i++)Equal("neighbor"+i+".HP",F(targets[i],"healthPoint"),100f+atk*1.2f);
+   var sunflower = Clone("Plant", "sunflower", 1);
+   Set(sunflower, "attackPoint", 50f);
+   Set(sunflower, "GridX", 1);
+   Set(sunflower, "GridY", 1);
+   var board = New("Board");
+   var map = Activator.CreateInstance(T("Map"), 3, 3);
+   Set(board, "map", map);
+   Set(sunflower, "board", board);
+   var targets = new List<Component>();
+   for (int y = 0; y < 3; y++) {
+    for (int x = 0; x < 3; x++) {
+     var neighbor = Clone("Plant", "peasniper", 0);
+     Set(neighbor, "healthPoint", 100f);
+     Set(neighbor, "maxHealthPoint", 1000f);
+     Set(Call(board, "GetGrid", x, y), "plant_common", neighbor);
+     targets.Add(neighbor);
+    }
+   }
+   var attack = Convert.ToSingle(Call(sunflower, "GetATK"));
+   Equal("effectiveATK", attack, 50f);
+   Call(sunflower, "PC_SunflowerHeal");
+   for (int i = 0; i < targets.Count; i++)
+    Equal("neighbor" + i + ".HP", F(targets[i], "healthPoint"), 100f + attack * 1.2f);
   });
   RunCase("zombie_element_armor_gate","Original ordinary-zombie prefab; armor1Type4 and HP100 vs HP0; ElementType0",()=>{
    var z=Clone("Zombie", "zombie", 0);Set(z,"armor1Type",4);Set(z,"armor1Point",100f);var e=Enum.ToObject(T("ElementType"),0);Equal("armored",Call(z,"ZC_Element",e,0),false);Set(z,"armor1Point",0f);Equal("brokenArmor",Call(z,"ZC_Element",e,0),true);
@@ -111,7 +133,7 @@ public static class GodsPVZSpecialAuditR28 {
  [InitializeOnLoadMethod] static void Resume(){if(!SessionState.GetBool(Active,false))return;folder=Environment.GetEnvironmentVariable("GODSPVZ_SPECIAL_EVIDENCE");report=JsonUtility.FromJson<Report>(File.ReadAllText(Path.Combine(folder,"R28-ACTUAL-SPECIAL-FUNCTIONS.json")));game=AppDomain.CurrentDomain.GetAssemblies().Single(a=>a.GetName().Name=="GodsPVZRuntime1");plan=JsonUtility.FromJson<Plan>(File.ReadAllText(Environment.GetEnvironmentVariable("GODSPVZ_SPECIAL_PLAN")));Attach();}
  static void Attach(){EditorApplication.update-=Tick;EditorApplication.update+=Tick;Application.logMessageReceived-=LogMessage;Application.logMessageReceived+=LogMessage;}
  static void Tick(){if(!EditorApplication.isPlaying||Time.frameCount<3||(DateTime.UtcNow.Ticks-long.Parse(SessionState.GetString(Started,"0")))/(double)TimeSpan.TicksPerSecond<20)return;SessionState.SetBool(Active,false);EditorApplication.update-=Tick;
-  try{RunTests();report.pass=report.cases.Count==18&&report.cases.All(c=>c.status=="PASS_CONTROLLED_SCOPE")&&report.errors.Count==0;report.status=report.pass?"PASS_CONTROLLED_SCOPE":"FAIL_RETAINED";}catch(Exception e){report.status="FIXTURE_SETUP_FAILED";report.errors.Add(new Log{type="Exception",message=e.ToString()});}
+  try{RunTests();int expected=SelectedCases.Length==0?18:SelectedCases.Length;report.pass=report.cases.Count==expected&&report.cases.All(c=>c.status=="PASS_CONTROLLED_SCOPE")&&report.errors.Count==0;report.status=report.pass?"PASS_CONTROLLED_SCOPE":"FAIL_RETAINED";}catch(Exception e){report.status="FIXTURE_SETUP_FAILED";report.errors.Add(new Log{type="Exception",message=e.ToString()});}
   finally{if(root!=null)UnityEngine.Object.DestroyImmediate(root);Save();EditorApplication.Exit(report.pass?0:79);}
  }
 }

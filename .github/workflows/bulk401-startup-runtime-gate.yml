@@ -10,6 +10,10 @@ on:
           - special_functions
           - diagnostic_ipa
         default: special_functions
+      special_cases:
+        description: Comma-separated case names for a focused rerun
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -19,6 +23,8 @@ jobs:
   special_functions:
     if: inputs.task == 'special_functions'
     uses: ./.github/workflows/startup-r28-special-functions.yml
+    with:
+      cases: ${{ inputs.special_cases }}
     secrets: inherit
   diagnostic_ipa:
     if: inputs.task == 'diagnostic_ipa'

@@ -24,6 +24,10 @@
 
 下一轮直接复用 [Run 40794439817](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/40794439817) 留存的已准备预制体，沿用独立导入步骤。探针通过游戏资源路径加载具体预制体，核对实例 ID 后执行现有 18 个场景。已有受控算法结果继续有效。
 
+[Run 46274629435](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/46274629435) 运行了全部 18 项，16 项通过。两项在测试对象搭建时失败。治疗场景误用了 `Map` 的无参构造，雪兽则从动画子对象取 Animator，组件实际位于预制体根对象。探针现已用 `Map(3, 3)` 构造棋盘并从根组件取雪兽 Animator。后续可用 `special_cases` 只补测这两项。
+
+原始报告 `ACTUAL-UNITY-46274629435.json` 保存两项异常和全部通过项。Animator 未播放控制器、音源禁用的警告也保留。通过项的范围是实际方法的受控执行及状态变化，动画与音频效果仍需在游玩中观察。
+
 ## 前次导出实情
 
 Run [40800918671](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/40800918671) 在启动测试方法进入前，Unity 进程以 134 退出。原生栈位于 Mono 命名管道的 `ToFileDescriptor` 断言。没有启动报告、后续 Apple 构建或新 IPA。不能把它记为游戏方法失败，也没有证据称其根因已修复。

@@ -1,7 +1,11 @@
 name: Startup R28 plant and zombie special functions - scoped real Unity
 'on':
   workflow_dispatch: {}
-  workflow_call: {}
+  workflow_call:
+    inputs:
+      cases:
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -380,6 +384,7 @@ jobs:
       env:
         GODSPVZ_SPECIAL_EVIDENCE: ${{ runner.temp }}/stage9-startup-r2/evidence
         GODSPVZ_SPECIAL_PLAN: ${{ github.workspace }}/Recovery/Startup-R28-Special-Functions-2026-10-30/UNITY-SPECIAL-PLAN.json
+        GODSPVZ_SPECIAL_CASES: ${{ inputs.cases }}
         LIBGL_ALWAYS_SOFTWARE: '1'
       run: 'set -euo pipefail
 
@@ -404,7 +409,7 @@ jobs:
 
         python3 - "$OUT/evidence/R28-ACTUAL-SPECIAL-FUNCTIONS.json" <<''PY''
 
-        import json,sys
+        import json,os,sys
 
         r=json.load(open(sys.argv[1]))
 
@@ -412,7 +417,11 @@ jobs:
 
         assert r[''sdk_sha256'']==''51f72bcd146c5571f642f3c4149f0545eb704fd325d83eb0f7c4ca2deec14c2b''
 
-        assert r[''pass''] and len(r[''cases''])==18 and not r[''errors'']
+        selected={name for name in os.environ.get(''GODSPVZ_SPECIAL_CASES'','''').split('','') if name}
+
+        assert r[''pass''] and not r[''errors'']
+
+        assert {case[''name''] for case in r[''cases'']}==selected if selected else len(r[''cases''])==18
 
         print(''ACTUAL_CONTROLLED_SPECIAL_CASES'',len(r[''cases'']))
 

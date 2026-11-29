@@ -1,0 +1,446 @@
+{
+    "scope": "REAL_UNITY_CONTROLLED_ORIGINAL_PREFAB_SPECIAL_FUNCTIONS_NOT_NORMAL_LEVEL_PLAY",
+    "candidate_sha256": "9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364",
+    "sdk_sha256": "51f72bcd146c5571f642f3c4149f0545eb704fd325d83eb0f7c4ca2deec14c2b",
+    "status": "FAIL_RETAINED",
+    "pass": false,
+    "game_dll_changed": false,
+    "controlled_instances_created": true,
+    "test_fields_assigned": true,
+    "save_or_unlock_edited": false,
+    "normal_gameplay_proven": false,
+    "animation_motion_proven": false,
+    "cases": [
+        {
+            "name": "sniper_charge_reaches_one_layer_and_updates_original_UI",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/plant/Peasniper.prefab",
+            "setup": "Original sniper prefab; original serialized Skill default (4/12, cap 2); add 8",
+            "observed": [
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "layers",
+                    "value": "1"
+                },
+                {
+                    "name": "charge",
+                    "value": "00000000"
+                }
+            ]
+        },
+        {
+            "name": "sniper_charge_stops_at_layer_cap",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/plant/Peasniper.prefab",
+            "setup": "Original sniper prefab; layer 1, charge 0, add 48, cap 2",
+            "observed": [
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "layers",
+                    "value": "2"
+                },
+                {
+                    "name": "charge",
+                    "value": "41400000"
+                }
+            ]
+        },
+        {
+            "name": "ongoing_skill_prevents_charging_when_configured",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/plant/Peasniper.prefab",
+            "setup": "Original sniper prefab; configured ongoing/preventCharge boundary",
+            "observed": [
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "layers",
+                    "value": "0"
+                },
+                {
+                    "name": "charge",
+                    "value": "40800000"
+                }
+            ]
+        },
+        {
+            "name": "Function1_actual_damage_scaling",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/plant/Peasniper.prefab",
+            "setup": "Original sniper prefab; raw Skill value 1.4; actual Damage object starts at 100",
+            "observed": [
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "damagePoint",
+                    "value": "430C0000"
+                }
+            ]
+        },
+        {
+            "name": "Function13_actual_damage_scaling",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/plant/Peasniper.prefab",
+            "setup": "Original sniper prefab; raw Skill value 1.4; actual Damage object starts at 100",
+            "observed": [
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "damagePoint",
+                    "value": "430C0000"
+                }
+            ]
+        },
+        {
+            "name": "sunflower_skill_actual_cooldown",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/plant/Sunflower.prefab",
+            "setup": "Original sunflower prefab; global Skill 4 level-1 value from original Skills/4.json",
+            "observed": [
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "1"
+                },
+                {
+                    "name": "attackIntervalCountdown",
+                    "value": "3ECCCCCD"
+                }
+            ]
+        },
+        {
+            "name": "chomper_finishes_devour_and_updates_original_barrel_UI",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/plant/Chomperviking.prefab",
+            "setup": "Original Viking Chomper prefab, order 1; maxHP1000, stored900, devour1300",
+            "observed": [
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "6"
+                },
+                {
+                    "name": "barrels",
+                    "value": "44FA0000"
+                },
+                {
+                    "name": "devourPoint",
+                    "value": "00000000"
+                },
+                {
+                    "name": "devouring",
+                    "value": "False"
+                }
+            ]
+        },
+        {
+            "name": "sunflower_heals_three_by_three_with_actual_damage_text",
+            "status": "FAIL",
+            "exception": "System.MissingMethodException: Default constructor not found for type Map\n  at System.RuntimeType.CreateInstanceMono (System.Boolean nonPublic, System.Boolean wrapExceptions) [0x00076] in <f98723dd4586469db5213ec59da723ca>:0 \n  at System.RuntimeType.CreateInstanceSlow (System.Boolean publicOnly, System.Boolean wrapExceptions, System.Boolean skipCheckThis, System.Boolean fillCache) [0x00009] in <f98723dd4586469db5213ec59da723ca>:0 \n  at System.RuntimeType.CreateInstanceDefaultCtor (System.Boolean publicOnly, System.Boolean skipCheckThis, System.Boolean fillCache, System.Boolean wrapExceptions, System.Threading.StackCrawlMark& stackMark) [0x00027] in <f98723dd4586469db5213ec59da723ca>:0 \n  at System.Activator.CreateInstance (System.Type type, System.Boolean nonPublic, System.Boolean wrapExceptions) [0x00020] in <f98723dd4586469db5213ec59da723ca>:0 \n  at System.Activator.CreateInstance (System.Type type, System.Boolean nonPublic) [0x00000] in <f98723dd4586469db5213ec59da723ca>:0 \n  at System.Activator.CreateInstance (System.Type type) [0x00000] in <f98723dd4586469db5213ec59da723ca>:0 \n  at GodsPVZSpecialAuditR28.New (System.String name) [0x00046] in /home/runner/work/_temp/stage9-startup-r2/r3/UnityProject-AssetRipper-2.0.0/ExportedProject/Assets/Editor/GodsPVZSpecialAuditR28.cs:34 \n  at GodsPVZSpecialAuditR28+<>c.<RunTests>b__31_5 () [0x00053] in /home/runner/work/_temp/stage9-startup-r2/r3/UnityProject-AssetRipper-2.0.0/ExportedProject/Assets/Editor/GodsPVZSpecialAuditR28.cs:76 \n  at GodsPVZSpecialAuditR28.RunCase (System.String n, System.String setup, System.Action action) [0x0002c] in /home/runner/work/_temp/stage9-startup-r2/r3/UnityProject-AssetRipper-2.0.0/ExportedProject/Assets/Editor/GodsPVZSpecialAuditR28.cs:33 ",
+            "prefab": "Assets/Resources/prefabs/plant/Sunflower.prefab",
+            "setup": "Original sunflower and sniper prefabs; controlled 3x3 Map/Rows/Grids; each neighbor HP100/1000; ATK50",
+            "observed": [
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "1"
+                }
+            ]
+        },
+        {
+            "name": "zombie_element_armor_gate",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/Zombie.prefab",
+            "setup": "Original ordinary-zombie prefab; armor1Type4 and HP100 vs HP0; ElementType0",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "armored",
+                    "value": "False"
+                },
+                {
+                    "name": "brokenArmor",
+                    "value": "True"
+                }
+            ]
+        },
+        {
+            "name": "ladder_place_start_uses_original_animator",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/LadderSaboteurs.prefab",
+            "setup": "Original Ladder Raider prefab; explicit placement-start invocation, no motion claim",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "16"
+                },
+                {
+                    "name": "placing",
+                    "value": "True"
+                },
+                {
+                    "name": "originalController",
+                    "value": "Zombie"
+                }
+            ]
+        },
+        {
+            "name": "pole_jump_start_uses_original_animator",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/Polevaulter.prefab",
+            "setup": "Original pole-vanguard prefab; explicit jump-start invocation, no path or motion claim",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "23"
+                },
+                {
+                    "name": "jumping",
+                    "value": "True"
+                },
+                {
+                    "name": "originalController",
+                    "value": "Zombie An"
+                }
+            ]
+        },
+        {
+            "name": "snowbeast_rest_recovers",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/Snowbeast.prefab",
+            "setup": "Original Snowbeast prefab; resting and stamina9.99; one real Unity deltaTime update",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "13"
+                },
+                {
+                    "name": "deltaTime",
+                    "value": "3C085FD8"
+                },
+                {
+                    "name": "stamina",
+                    "value": "411FF922"
+                }
+            ]
+        },
+        {
+            "name": "snowbeast_consumption_mode_0",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/Snowbeast.prefab",
+            "setup": "Original Snowbeast prefab; stamina10; actual TranToStant and animator callees on exhaustion; HP UI intentionally null",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "13"
+                },
+                {
+                    "name": "stamina",
+                    "value": "41140000"
+                }
+            ]
+        },
+        {
+            "name": "snowbeast_consumption_mode_1",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/Snowbeast.prefab",
+            "setup": "Original Snowbeast prefab; stamina10; actual TranToStant and animator callees on exhaustion; HP UI intentionally null",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "13"
+                },
+                {
+                    "name": "stamina",
+                    "value": "411D999A"
+                }
+            ]
+        },
+        {
+            "name": "snowbeast_consumption_mode_2",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/Snowbeast.prefab",
+            "setup": "Original Snowbeast prefab; stamina10; actual TranToStant and animator callees on exhaustion; HP UI intentionally null",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "13"
+                },
+                {
+                    "name": "stamina",
+                    "value": "41140000"
+                }
+            ]
+        },
+        {
+            "name": "snowbeast_consumption_mode_3",
+            "status": "FAIL",
+            "exception": "UnityEngine.MissingComponentException: There is no 'Animator' attached to the \"SnowBeast\" game object, but a script is trying to access it.\nYou probably need to add a Animator to the game object \"SnowBeast\". Or your script needs to check if the component is attached before using it.\n  at (wrapper managed-to-native) UnityEngine.Animator.SetBoolString(UnityEngine.Animator,string,bool)\n  at UnityEngine.Animator.SetBool (System.String name, System.Boolean value) [0x00001] in /home/bokken/sharedspace/ra_2022.3/Modules/Animation/ScriptBindings/Animator.bindings.cs:350 \n  at Zombie.ZC_SnowbeastDeplete (System.Int32 type) [0x00071] in <fdcf3f07811141b38240087184183dde>:0 \n  at (wrapper managed-to-native) System.Reflection.RuntimeMethodInfo.InternalInvoke(System.Reflection.RuntimeMethodInfo,object,object[],System.Exception&)\n  at System.Reflection.RuntimeMethodInfo.Invoke (System.Object obj, System.Reflection.BindingFlags invokeAttr, System.Reflection.Binder binder, System.Object[] parameters, System.Globalization.CultureInfo culture) [0x0006a] in <f98723dd4586469db5213ec59da723ca>:0 ",
+            "prefab": "Assets/Resources/prefabs/zombie/Snowbeast.prefab",
+            "setup": "Original Snowbeast prefab; stamina10; actual TranToStant and animator callees on exhaustion; HP UI intentionally null",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "13"
+                }
+            ]
+        },
+        {
+            "name": "snowbeast_consumption_mode_4",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/Snowbeast.prefab",
+            "setup": "Original Snowbeast prefab; stamina10; actual TranToStant and animator callees on exhaustion; HP UI intentionally null",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "13"
+                },
+                {
+                    "name": "stamina",
+                    "value": "41200000"
+                }
+            ]
+        },
+        {
+            "name": "snowbeast_impact_clears_actual_references",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/Snowbeast.prefab",
+            "setup": "Original Snowbeast prefab; explicit Device reference and empty EnemyPath list",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "13"
+                },
+                {
+                    "name": "targetDeviceNull",
+                    "value": "True"
+                },
+                {
+                    "name": "pathNull",
+                    "value": "True"
+                }
+            ]
+        }
+    ],
+    "errors": [],
+    "warnings": [
+        {
+            "type": "Warning",
+            "message": "Serialization depth limit 10 exceeded at 'ElementManager.zombie'. There may be an object composition cycle in one or more of your serialized classes.\n\nSerialization hierarchy:\n11: ElementManager.zombie\n10: Element.manager\n9: ElementManager.elements\n8: Element.manager\n7: ElementManager.elements\n6: Element.manager\n5: ElementManager.elements\n4: Element.manager\n3: ElementManager.elements\n2: Element.manager\n1: Damage.elements\n0: Projectile.damage\n",
+            "stack": "UnityEngine.Resources:Load<Projectile> (string)\nInternalResourceLoader:Load<Projectile> (string)\nResourceManager:Start ()\nGameStart:Start ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Serialization depth limit 10 exceeded at 'ElementManager.zombie'. There may be an object composition cycle in one or more of your serialized classes.\n\nSerialization hierarchy:\n11: ElementManager.zombie\n10: Element.manager\n9: ElementManager.elements\n8: Element.manager\n7: ElementManager.elements\n6: Element.manager\n5: ElementManager.elements\n4: Element.manager\n3: ElementManager.elements\n2: Element.manager\n1: ElementManager.elements\n0: Element.manager\n",
+            "stack": "UnityEngine.Resources:Load<Projectile> (string)\nInternalResourceLoader:Load<Projectile> (string)\nResourceManager:Start ()\nGameStart:Start ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'TextMeshPro/Sprite' does not match filename 'TextMeshPro_Sprite_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'TMPro/Sprite' does not match filename 'TMPro_Sprite'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzcq Atlas Material' does not match filename 'fzcq Atlas Material_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzjz Atlas Material' does not match filename 'fzjz Atlas Material_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'Slidefu-Regular-2 Atlas Material' does not match filename 'Slidefu-Regular-2 Atlas Material_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'LiberationSans SDF Material' does not match filename 'LiberationSans SDF Material_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'TextMeshPro/Sprite' does not match filename 'TextMeshPro_Sprite'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzcq Atlas Material' does not match filename 'fzcq Atlas Material_1'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzcq Atlas Material' does not match filename 'fzcq Atlas Material_2'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzjz Atlas Material' does not match filename 'fzjz Atlas Material_1'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Serialization depth limit 10 exceeded at 'ElementManager.zombie'. There may be an object composition cycle in one or more of your serialized classes.\n\nSerialization hierarchy:\n11: ElementManager.zombie\n10: Element.manager\n9: ElementManager.elements\n8: Element.manager\n7: ElementManager.elements\n6: Element.manager\n5: ElementManager.elements\n4: Element.manager\n3: ElementManager.elements\n2: Element.manager\n1: ElementManager.elements\n0: Plant.elementManager\n",
+            "stack": "UnityEngine.Resources:Load<UnityEngine.GameObject> (string)\nGodsPVZSpecialAuditR28:Clone (string,string,int) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:39)\nGodsPVZSpecialAuditR28/<>c:<RunTests>b__31_0 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:58)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:33)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:57)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Can not play a disabled audio source",
+            "stack": "UnityEngine.AudioSource:Play ()\nPlant:SkillUIUpdate (int)\nPlant:SkillChargingOneLayer ()\nPlant:SkillTryCharging (single)\nSystem.Reflection.MethodBase:Invoke (object,object[])\nGodsPVZSpecialAuditR28:Call (object,string,object[]) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:24)\nGodsPVZSpecialAuditR28/<>c:<RunTests>b__31_0 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:58)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:33)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:57)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Can not play a disabled audio source",
+            "stack": "UnityEngine.AudioSource:Play ()\nPlant:SkillUIUpdate (int)\nPlant:SkillChargingOneLayer ()\nPlant:SkillTryCharging (single)\nSystem.Reflection.MethodBase:Invoke (object,object[])\nGodsPVZSpecialAuditR28:Call (object,string,object[]) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:24)\nGodsPVZSpecialAuditR28/<>c:<RunTests>b__31_1 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:61)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:33)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:60)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Serialization depth limit 10 exceeded at 'ElementManager.zombie'. There may be an object composition cycle in one or more of your serialized classes.\n\nSerialization hierarchy:\n11: ElementManager.zombie\n10: Element.manager\n9: ElementManager.elements\n8: Element.manager\n7: ElementManager.elements\n6: Element.manager\n5: ElementManager.elements\n4: Element.manager\n3: ElementManager.elements\n2: Element.manager\n1: ElementManager.elements\n0: Zombie.elementManager\n",
+            "stack": "UnityEngine.Resources:Load<UnityEngine.GameObject> (string)\nGodsPVZSpecialAuditR28:Clone (string,string,int) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:39)\nGodsPVZSpecialAuditR28/<>c:<RunTests>b__31_6 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:81)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:33)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:80)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Animator is not playing an AnimatorController",
+            "stack": "UnityEngine.Animator:SetTrigger (string)\nZombie:ZC_LadderPlaceStart ()\nSystem.Reflection.MethodBase:Invoke (object,object[])\nGodsPVZSpecialAuditR28:Call (object,string,object[]) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:24)\nGodsPVZSpecialAuditR28/<>c:<RunTests>b__31_7 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:84)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:33)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:83)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Animator is not playing an AnimatorController",
+            "stack": "UnityEngine.Animator:SetTrigger (string)\nZombie:ZC_PoleJump ()\nSystem.Reflection.MethodBase:Invoke (object,object[])\nGodsPVZSpecialAuditR28:Call (object,string,object[]) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:24)\nGodsPVZSpecialAuditR28/<>c:<RunTests>b__31_8 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:87)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:33)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:86)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        }
+    ]
+}
