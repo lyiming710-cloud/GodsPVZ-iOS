@@ -37,6 +37,9 @@ public static class GodsPVZGameplayAuditR28
         public int level=19,configured_zombie_types=14,configured_flags=3,configured_waves=30,configured_sun=1500,selected_card_instance,selected_plant_id=-1,bank_card_instance,planting_attempts,dialogue_clicks,calibration_attempts,last_input_sequence,last_frame,observed_frames,unit_samples,projectiles_with_live_plant_source,health_decrease_events,projectile_hit_count_events;
         public bool collection_complete,device_execution=false,game_fields_assigned=false,game_dll_changed=false,save_unlock_modified=false,level_data_modified=false,units_spawned_by_probe=false,unit_update_or_damage_called_by_probe=false,os_input_calibrated,selected_after_os_input,confirmed_after_os_input,board_started,plant_on_field_observed,plant_count_increased_after_input,complex_gameplay_pass=false,whole_level_completed=false,planting_blocked;
         public string planting_block_reason;
+        public int save_level_before=-1, save_level_after=-1, disk_save_level=-1, skill_shots, sun_pickup_clicks;
+        public string player_name;
+        public bool settlement_observed, saved_progress_reloaded;
         public float coordinate_correction_x,coordinate_correction_y,board_start_time=-1,observed_game_seconds;
         public List<Check> checks=new List<Check>();public List<ActionRow> actions=new List<ActionRow>();public List<InputObservation> input_observations=new List<InputObservation>();public List<ErrorRow> runtime_errors=new List<ErrorRow>();public List<string> limits=new List<string>();public List<int> zombie_types_observed=new List<int>(),active_zombie_types_observed=new List<int>(),zombie_instances_observed=new List<int>(),plant_instances_observed=new List<int>();
     }
@@ -45,7 +48,14 @@ public static class GodsPVZGameplayAuditR28
     static readonly Dictionary<int,string> inactiveStates=new Dictionary<int,string>();static float lastDevices=-1;static bool resourceDevicesObserved;static double nextNormalModal;static int normalWarningClicks,normalResumeClicks,inactiveRepeats;
     static string Folder { get {var p=Environment.GetEnvironmentVariable("GODSPVZ_GAMEPLAY_OUTPUT");if(String.IsNullOrEmpty(p))throw new InvalidOperationException("Gameplay output path required");return p;} }
     static string Output { get {return Path.Combine(Folder,"GAMEPLAY-RESULT.json");} }
-    static bool DesktopUi { get {return Environment.GetEnvironmentVariable("GODSPVZ_GAMEPLAY_ROUTE")=="desktop_ui";} }
+    static string Route => Environment.GetEnvironmentVariable("GODSPVZ_GAMEPLAY_ROUTE");
+    static bool DesktopPlay => Route=="desktop_play";
+    static bool ReloadSave => Route=="desktop_reload_save";
+    static bool DesktopUi => Route=="desktop_ui" || DesktopPlay || ReloadSave;
+    static int WallLimit => DesktopPlay ? 1100 : 420;
+    static Component aimedPlant;
+    static int layersBeforeShot;
+    static bool tutorialPlantOpened;
     static Type TypeNamed(string name) {return AppDomain.CurrentDomain.GetAssemblies().Select(a=>a.GetType(name,false)).FirstOrDefault(t=>t!=null);}
     static object Read(object o,string name) {if(o==null)return null;var f=o.GetType().GetField(name,BF);return f==null?null:f.GetValue(o);}
     static bool Bool(object o,string name) {return System.Object.Equals(Read(o,name),true);}
@@ -130,7 +140,7 @@ public static class GodsPVZGameplayAuditR28
         if(board!=null&&Bool(board,"gamePause")&&resume!=null){if(++normalResumeClicks>12)throw new InvalidOperationException("Repeated original pause menu; no timeScale fields changed");Event("NORMAL_RESUME_OS_CLICK_REQUESTED",0,0,0,Hierarchy(resume.transform));Request(UiPoint(resume),"resume actual original game through its visible button");nextNormalModal=EditorApplication.timeSinceStartup+1.5;return true;}
         return false;
     }
-    static bool CompletePlantHand(MonoBehaviour mouse) {var p=Read(mouse,"plantPrefabOnHand")as Component;return mouse!=null&&p!=null&&p.gameObject.scene.IsValid()&&p.gameObject.activeInHierarchy&&p.transform.IsChildOf(mouse.transform)&&Int(mouse,"handItemType")==1&&Int(mouse,"plantTypeOnHand")==report.selected_plant_id;}
+    static bool CompletePlantHand(Component mouse) {var p=Read(mouse,"plantPrefabOnHand")as Component;return mouse!=null&&p!=null&&p.gameObject.scene.IsValid()&&p.gameObject.activeInHierarchy&&p.transform.IsChildOf(mouse.transform)&&Int(mouse,"handItemType")==1&&Int(mouse,"plantTypeOnHand")==report.selected_plant_id;}
     static int ObservedCount(object value) {var list=value as IList;return value==null?-1:list==null?-2:list.Count;}
     static void ObserveBattleState(MonoBehaviour board) {
         object enemy=Read(board,"enemyManager"),bank=Read(board,"banks");var flags=Read(enemy,"flags")as IList;int flag=Int(enemy,"theFlag");object current=flags!=null&&flag>=0&&flag<flags.Count?flags[flag]:null;var component=enemy as MonoBehaviour;
@@ -185,7 +195,8 @@ public static class GodsPVZGameplayAuditR28
     static Vector2 PlantingPoint() {
         var board=Find("Board");object config=Read(board,"boardConfig");if(config==null)throw new InvalidOperationException("Actual board config unavailable");var camera=Camera.main;if(camera==null)throw new InvalidOperationException("No actual main gameplay camera");
         // Select an actual unoccupied grass cell, without changing a map or grid.
-        for(int x=2;x<=5;x++)for(int y=1;y<=5;y++){
+        int[] rows=DesktopPlay?new[]{3,2,4,1,5}:new[]{1,2,3,4,5};
+        for(int x=DesktopPlay?1:2;x<=(DesktopPlay?9:5);x++)foreach(int y in rows){
             object grid=Call(board,"GetGrid",x,y);if(grid==null||Int(grid,"gridState")!=1||Live(Read(grid,"plant_common"))||Live(Read(grid,"plant_bottom"))||Live(Read(grid,"device_common")))continue;
             object hand=Read(Find("MouseManager"),"plantPrefabOnHand");if(!Live(hand)||!System.Object.Equals(Call(grid,"CanPlanting",hand),true))continue;
             Vector3 world=(Vector3)Call(config,"GetGridCenterPosition",x,y);Vector3 screen=camera.WorldToScreenPoint(world);if(screen.z<=0||screen.x<0||screen.y<0||screen.x>=Screen.width||screen.y>=Screen.height)continue;
@@ -195,7 +206,7 @@ public static class GodsPVZGameplayAuditR28
     }
     static void Finish(bool complete,string status) {
         GodsPVZAttackTraceR28.Finish();report.collection_complete=complete;report.status=status;report.game_dll_changed=Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected;
-        var b=Find("Board");report.whole_level_completed=b!=null&&Bool(b,"isWon");
+        var b=Find("Board");report.whole_level_completed|=b!=null&&Bool(b,"isWon");
         if(!DesktopUi)report.limits.Add("Existing Adventure 19 entry bypasses menu/save unlock. Normal unlock navigation is not accepted by this test.");
         report.limits.Add("Trajectory/attack observations are recorded samples, not a native behavioral equivalence proof. Preplaced devices can damage zombies.");
         report.limits.Add("HP loss alone does not attribute damage to plants. Projectile creation and hit counters are separate observations; exact collision target may remain unproven.");
@@ -214,7 +225,7 @@ public static class GodsPVZGameplayAuditR28
         if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Gameplay candidate hash mismatch");
         report=new Report{candidate_sha256=Expected,workflow_head=Environment.GetEnvironmentVariable("GITHUB_SHA")};Save();
         if(DesktopUi){
-            report.scope="REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
+            report.scope=DesktopPlay?"REAL_UNITY_ADVENTURE_PLAYTHROUGH_WITH_OS_MOUSE_INPUT":ReloadSave?"REAL_UNITY_RESTART_AND_SAVE_RELOAD":"REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
             report.entry_route="Live main menu and Adventure screen buttons; fresh save via the game's save API";
             report.level_name="";report.original_config_sha256="";report.level=-1;
             report.configured_zombie_types=report.configured_flags=report.configured_waves=report.configured_sun=-1;
@@ -239,9 +250,109 @@ public static class GodsPVZGameplayAuditR28
         if(value is Component component)go=component.gameObject;
         return go!=null&&go.activeInHierarchy;
     }
+    static object CurrentSave() => Read(Read(Lawn(),"savesManager"),"playerSave");
+    static bool RequestWorld(Vector3 world,string context) {
+        Vector3 point=Camera.main.WorldToScreenPoint(world);
+        if(point.z<=0||point.x<0||point.x>=Screen.width||point.y<0||point.y>=Screen.height)return false;
+        Request(new Vector2(point.x,point.y),context);
+        return true;
+    }
+    static int DiskSaveLevel(string player) {
+        var file=Path.Combine(Application.persistentDataPath,"PlayerSaves.json");
+        var bundle=JsonUtility.FromJson(File.ReadAllText(file),TypeNamed("SaveList"));
+        var saves=(IList)Read(bundle,"saveList");
+        return Int(saves.Cast<object>().Single(save=>F(save,"playerName")==player),"adventureLevel");
+    }
+    static bool PlayBattleTurn(MonoBehaviour board) {
+        if(board==null)return false;
+        report.level=Int(board,"level");
+        if(Bool(board,"isWon")) {
+            if(!report.whole_level_completed)Screenshot("battle-won");
+            report.whole_level_completed=true;
+            return false;
+        }
+        var dialogue=Read(board,"dialogueManager");
+        if(Bool(dialogue,"isRunning")) {
+            var advance=Callback("NextDialogue","DialogueManager_OnBoard");
+            if(advance!=null) {
+                report.dialogue_clicks++;
+                Request(UiPoint(advance),"advance the live board dialogue");
+                return true;
+            }
+        }
+        if(HandleNormalModal())return true;
+        if(!Bool(board,"gameStart")||Bool(board,"gamePause"))return false;
+
+        var mouse=Find("MouseManager");
+        var skillOwner=Read(mouse,"skillOnHandOwnerPlant")as Component;
+        if(aimedPlant!=null&&!Live(skillOwner)) {
+            int remaining=Int(Read(aimedPlant,"skill"),"chargedLayer");
+            if(remaining<layersBeforeShot) {
+                report.skill_shots++;
+                Event("SKILL_CHARGE_SPENT_AFTER_MOUSE_SHOT",Instance(aimedPlant),0,0,"layers "+layersBeforeShot+" -> "+remaining);
+            }
+            aimedPlant=null;
+        }
+        if(skillOwner!=null) {
+            var target=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDied"))
+                .OrderBy(z=>z.transform.position.x).FirstOrDefault();
+            if(target==null)return false;
+            var center=target.transform.position;
+            center.x=Convert.ToSingle(Read(target,"fX"));
+            center.y=Convert.ToSingle(Read(target,"fY"))+Convert.ToSingle(Read(target,"fH"))*.25f;
+            if(!RequestWorld(center,"aim the charged plant skill at zombie "+Instance(target)))return false;
+            aimedPlant=skillOwner;
+            layersBeforeShot=Int(Read(skillOwner,"skill"),"chargedLayer");
+            return true;
+        }
+        if(CompletePlantHand(mouse)) {
+            plantsBeforePlacement=OnFieldCount();
+            report.planting_attempts++;
+            Request(PlantingPoint(),"plant the selected card in a legal grass cell");
+            return true;
+        }
+        if(OnFieldCount()>plantsBeforePlacement&&report.planting_attempts>0)report.plant_count_increased_after_input=true;
+        var plants=All("Plant").Where(p=>Bool(p,"isOnField")).ToArray();
+        if(Bool(board,"onDetailPage")) {
+            var detail=Read(board,"detailPage");
+            var subject=Read(detail,"plant")as Component;
+            if(subject!=null&&Int(Read(subject,"skill"),"chargedLayer")>0&&All("Zombie").Any(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDied"))) {
+                var button=Callback("Trigger_PlantSkill","Plant_DetaiPage");
+                if(button!=null) {
+                    Request(UiPoint(button),"click the charged plant skill icon");
+                    return true;
+                }
+            }
+            return subject!=null&&RequestWorld(subject.transform.position,"close the battle plant detail");
+        }
+        var charged=plants.FirstOrDefault(p=>Int(Read(p,"skill"),"chargedLayer")>0&&!Bool(p,"skillOngoing"));
+        if(plants.Length>0&&(!tutorialPlantOpened||charged!=null&&All("Zombie").Any(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDied")))) {
+            var plant=charged??plants[0];
+            if(RequestWorld(plant.transform.position,"inspect the planted unit")) {
+                tutorialPlantOpened=true;
+                return true;
+            }
+        }
+        var sunManager=Read(board,"sunManager");
+        var suns=(IList)Read(sunManager,"suns");
+        foreach(var sun in suns.OfType<Component>()) {
+            if(sun!=null&&Visible(sun)&&Int(sun,"movementTracks")!=4&&RequestWorld(sun.transform.position,"collect visible falling sun")) {
+                report.sun_pickup_clicks++;
+                return true;
+            }
+        }
+        var card=CardOnBank();
+        if(plants.Length==0&&card!=null&&BankPoint(card,out var point,out _)) {
+            report.bank_card_instance=card.GetInstanceID();
+            report.selected_plant_id=Int(card,"cardPlantType");
+            Request(point,"pick an affordable plant from the card bank");
+            return true;
+        }
+        return false;
+    }
     static void Tick() {
         if(!SessionState.GetBool(Active,false)||report==null)return;
-        if(DateTime.UtcNow.Ticks-Int64.Parse(SessionState.GetString(Start,"0"))>TimeSpan.FromSeconds(420).Ticks){Finish(false,"WALL_TIMEOUT_RETAINED");return;}
+        if(DateTime.UtcNow.Ticks-Int64.Parse(SessionState.GetString(Start,"0"))>TimeSpan.FromSeconds(WallLimit).Ticks){Finish(false,"WALL_TIMEOUT_RETAINED");return;}
         if(!EditorApplication.isPlaying)return;
         try{GodsPVZAttackTraceR28.Capture();Observe();var actualBoard=Find("Board");if(actualBoard!=null&&Bool(actualBoard,"isFailed")){Screenshot("actual-loss");Event("ACTUAL_GAME_LOSS_OBSERVED",Instance(actualBoard),0,0,"Original loss state; no restart or forced resume");Finish(false,"ACTUAL_GAME_LOSS_OBSERVED");return;}if(EditorApplication.timeSinceStartup-lastSave>5)Save();if(InputPending())return;}catch(Exception ex){Log("Gameplay observation/input error: "+ex.Message,ex.ToString(),LogType.Error);Finish(false,"PROBE_OR_INPUT_FAILED");return;}
         if(DateTime.UtcNow.Ticks<Int64.Parse(SessionState.GetString(Next,"0")))return;
@@ -249,6 +360,16 @@ public static class GodsPVZGameplayAuditR28
         try{
             if(stage>=8&&(!DesktopUi||stage<=11)&&HandleNormalModal())return;
             switch(stage){
+            case 0 when ReloadSave:
+                action="Read the existing profile from a fresh Unity process";
+                var loaded=CurrentSave();
+                report.player_name=F(loaded,"playerName");
+                report.save_level_after=Int(loaded,"adventureLevel");
+                report.disk_save_level=DiskSaveLevel(report.player_name);
+                int expectedLevel=Int32.Parse(Environment.GetEnvironmentVariable("GODSPVZ_EXPECTED_SAVED_LEVEL"));
+                RequireObserved("progress_loaded_by_normal_startup",report.save_level_after==expectedLevel&&report.disk_save_level==expectedLevel,"loaded="+report.save_level_after+" on disk="+report.disk_save_level+" expected="+expectedLevel);
+                report.saved_progress_reloaded=true;
+                Finish(report.runtime_errors.Count==0,"DESKTOP_SAVE_RELOAD_COMPLETE");return;
             case 0:action="Use existing game save; create a normal new player only if fresh CI has none";object saves=Read(Lawn(),"savesManager");if(Read(saves,"playerSave")==null){var popup=Find("Window_I");if(popup!=null&&(Int(popup,"I")==1||Int(popup,"I")==2)){Call(popup,"Input","R21-Complex-CI");Call(popup,"Yes");}else Call(saves,"CreateNewPlayerSave","R21-Complex-CI");}CheckNow("actual_game_player_save_exists",Read(saves,"playerSave")!=null,"No unlock, inventory or combat fields assigned");if(DesktopUi)next=20;break;
             case 1:action="Enter original existing complex Adventure 19 using public normal level loader";var enter=TypeNamed("GlobalStaticVars").GetMethods(BindingFlags.Public|BindingFlags.Static).Single(m=>m.Name=="EnterBoard"&&m.GetParameters().Length==3);var ct=enter.GetParameters()[0].ParameterType;enter.Invoke(null,new object[]{Enum.Parse(ct,"Adventure"),19,null});break;
             case 2:action="Open seed selection from the live preparation scene";var prep=Find("PrepareUIController");if(prep==null){next=2;break;}if(DesktopUi)Click("SeedChoose","PrepareUIController","open seed selection");else Call(prep,"SeedChoose");Screenshot("selection");break;
@@ -256,7 +377,7 @@ public static class GodsPVZGameplayAuditR28
             case 4:action="Actual OS click on available normal seed-selection card";var chosen=ChosenCard();if(chosen==null)throw new InvalidOperationException("No actual seed-selection card");report.selected_card_instance=chosen.GetInstanceID();report.selected_plant_id=Int(chosen,"plantID");Request(UiPoint(chosen.gameObject),"choose plant ID "+report.selected_plant_id);break;
             case 5:action="Observe same seed card selection; OS click normal Determine button";var selected=All("Card_Choose").FirstOrDefault(c=>c.GetInstanceID()==report.selected_card_instance);report.selected_after_os_input=selected!=null&&Bool(selected,"isChosen");CheckNow("plant_selected_by_os_input",report.selected_after_os_input,"plantID="+report.selected_plant_id);if(!report.selected_after_os_input)throw new InvalidOperationException("Real seed selection did not occur");Request(UiPoint(Callback("Determine")),"confirm selected plants");break;
             case 6:action="Observe confirmed preparation; OS click normal GameStart button";report.confirmed_after_os_input=Find("SeedChooserScreen")==null&&Find("PrepareUIController")!=null;CheckNow("selection_confirmed_by_os_input",report.confirmed_after_os_input,"No Determine fallback called");if(!report.confirmed_after_os_input)throw new InvalidOperationException("Selection confirmation did not occur");Request(UiPoint(Callback("GameStart")),"start normal configured complex level");break;
-            case 7:action="Wait for actual board and its real start countdown";if(!report.board_started){var dialogue=Find("DialogueManager_OnBoard");if(dialogue!=null&&Bool(dialogue,"isRunning")){if(report.dialogue_clicks++>=30)throw new InvalidOperationException("Unexpected endless dialogue");Request(UiPoint(Callback("NextDialogue")),"advance actual dialogue");}next=7;}else Screenshot("board-started");break;
+            case 7:action="Wait for actual board and its real start countdown";if(DesktopPlay){next=40;break;}if(!report.board_started){var dialogue=Find("DialogueManager_OnBoard");if(dialogue!=null&&Bool(dialogue,"isRunning")){if(report.dialogue_clicks++>=30)throw new InvalidOperationException("Unexpected endless dialogue");Request(UiPoint(Callback("NextDialogue")),"advance actual dialogue");}next=7;}else Screenshot("board-started");break;
             case 8:action="Observe actual card background/canvas, wait for visible Ready card, then send OS input";ObserveBank();var bank=CardOnBank();Vector2 bankPoint;string bankDetail="No normal Ready plant card";if(bank!=null&&BankPoint(bank,out bankPoint,out bankDetail)){report.bank_card_instance=bank.GetInstanceID();plantsBeforePlacement=OnFieldCount();Request(bankPoint,"take real bank plant card ID "+Int(bank,"cardPlantType"));}else if(report.observed_game_seconds<60){next=8;}else{report.planting_blocked=true;report.planting_block_reason=bankDetail;CheckNow("normal_visible_ready_card_available",false,bankDetail);Event("BANK_SELECTION_BLOCKED_CONTINUE_NATURAL_OBSERVATION",0,0,0,bankDetail);next=11;}break;
             case 9:action="Observe hand state, then OS click an actual empty grass cell";var mouse=Find("MouseManager");CheckNow("plant_prefab_on_hand_after_os_bank_click",CompletePlantHand(mouse),"itemType="+F(mouse,"handItemType")+" plant="+F(mouse,"plantTypeOnHand")+" liveSceneAndParent="+CompletePlantHand(mouse));if(CompletePlantHand(mouse)){object hand=Read(mouse,"plantPrefabOnHand"),hp=Read(hand,"hpUIController");CheckNow("actual_hand_board_reference_matches_mouse_board",System.Object.ReferenceEquals(Read(hand,"board"),Read(mouse,"board")),"handBoard="+Instance(Read(hand,"board"))+" mouseBoard="+Instance(Read(mouse,"board")));CheckNow("actual_hand_hp_ui_plant_reference_matches_hand",System.Object.ReferenceEquals(Read(hp,"plant"),hand),"hpPlant="+Instance(Read(hp,"plant"))+" hand="+Instance(hand));Request(PlantingPoint(),"normal planting click");report.planting_attempts++;}else Event("PLANT_SELECTION_BLOCKED",0,0,0,"No live plant prefab after real bank-card input; combat observation continues");break;
             case 10:action="Observe actual placement result and natural combat without invoking unit updates or damage";report.plant_count_increased_after_input=OnFieldCount()>plantsBeforePlacement;CheckNow("plant_count_increased_after_os_planting",report.plant_count_increased_after_input,"before="+plantsBeforePlacement+" now="+OnFieldCount());Screenshot("planting-result");break;
@@ -270,7 +391,7 @@ public static class GodsPVZGameplayAuditR28
             case 11:action="Continue actual complex level observation and normal affordable OS planting";ObserveBank();var board=Find("Board");if(board==null)throw new InvalidOperationException("Board disappeared during combat");if(!Bool(board,"isFinished")&&report.observed_game_seconds<150){next=11;if(report.plant_count_increased_after_input&&report.planting_attempts<6&&CardOnBank()!=null&&!CompletePlantHand(Find("MouseManager"))){next=8;Event("NORMAL_READY_AFFORDABLE_CARD_RETRY",Instance(board),0,0,"Waited for original Ready state and actual sun balance; next action is OS input");}break;}Screenshot("final");CheckNow("multiple_complex_zombie_types_observed",report.active_zombie_types_observed.Count>=3,"active_types="+String.Join(",",report.active_zombie_types_observed));Event("PLANT_PROJECTILE_COUNT_OBSERVATION",0,0,0,"count="+report.projectiles_with_live_plant_source+"; original sniper damage is direct, so no projectile is required for this selected plant");Finish(true,"COLLECTED_REQUIRES_TRAJECTORY_AND_DAMAGE_REVIEW");return;
             case 20:
                 action="Calibrate GameView mouse input on the main menu";
-                if(!report.os_input_calibrated){if(report.calibration_attempts++>=3)throw new InvalidOperationException("GameView OS-input calibration failed");Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate main menu GameView",false);next=20;}break;
+                if(!report.os_input_calibrated){if(report.calibration_attempts++>=3)throw new InvalidOperationException("GameView OS-input calibration failed");Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate main menu GameView",false);next=20;}else if(DesktopPlay){var profile=CurrentSave();report.save_level_before=Int(profile,"adventureLevel");report.player_name=F(profile,"playerName");next=28;}break;
             case 21:action="Click Almanac on MainMenu";Click("AlmanacOnclick","MainUIController","open almanac");break;
             case 22:action="Click the plant almanac section";Click("OpenPlantHome","AlmanacUIController","open plant almanac");break;
             case 23:
@@ -312,11 +433,21 @@ public static class GodsPVZGameplayAuditR28
                 action="Return from the plant list to its parent almanac menu";
                 RequireObserved("plant_almanac_list_restored_from_mouse",!Visible(Find("Almanac_PlantDetail"))&&All("Card_Choose").Any(c=>Read(c,"almanacUIController")!=null),"closed plant detail and restored cards");
                 Click("ReturnHome","AlmanacUIController","return from plant list to almanac home");next=25;break;
+            case 40:
+                action="Play through the live board until the game opens settlement";
+                if(Find("SettlementUIController")==null){PlayBattleTurn(Find("Board"));next=40;break;}
+                report.settlement_observed=true;
+                Screenshot("settlement");
+                report.save_level_after=Int(CurrentSave(),"adventureLevel");
+                report.disk_save_level=DiskSaveLevel(report.player_name);
+                RequireObserved("natural_win_and_saved_adventure_progress",report.whole_level_completed&&report.plant_count_increased_after_input&&report.save_level_after==report.save_level_before+1&&report.disk_save_level==report.save_level_after,"won="+report.whole_level_completed+" planted="+report.plant_count_increased_after_input+" progress="+report.save_level_before+" -> "+report.save_level_after+" disk="+report.disk_save_level);
+                bool won=report.checks.All(c=>c.pass)&&report.runtime_errors.Count==0;
+                Finish(won,won?"DESKTOP_ADVENTURE_WON_AND_SAVED":"DESKTOP_ADVENTURE_COMPLETED_WITH_ERRORS");return;
             default:throw new InvalidOperationException("Unexpected gameplay stage");
             }
         }catch(Exception ex){while(ex is TargetInvocationException&&ex.InnerException!=null)ex=ex.InnerException;Log("Gameplay stage "+stage+" failed: "+ex.Message,ex.ToString(),LogType.Error);report.actions.Add(new ActionRow{utc=DateTime.UtcNow.ToString("o"),stage=stage,frame=Time.frameCount,action=action,scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,detail=ex.ToString()});Screenshot("blocked-stage-"+stage);Finish(false,"GAMEPLAY_BLOCKED_AT_STAGE_"+stage);return;}
         // Stage 11 is a wait; store only occasional progress rather than duplicating every frame.
-        if(stage!=11||report.actions.Count==0||report.actions.Last().stage!=11)report.actions.Add(new ActionRow{utc=DateTime.UtcNow.ToString("o"),stage=stage,frame=Time.frameCount,action=action,scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene().name});
-        Save();SessionState.SetInt(Stage,next);SessionState.SetString(Next,DateTime.UtcNow.AddSeconds(stage==11?5:1.5).Ticks.ToString());
+        if((stage!=11&&stage!=40)||report.actions.Count==0||report.actions.Last().stage!=stage)report.actions.Add(new ActionRow{utc=DateTime.UtcNow.ToString("o"),stage=stage,frame=Time.frameCount,action=action,scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene().name});
+        Save();SessionState.SetInt(Stage,next);SessionState.SetString(Next,DateTime.UtcNow.AddSeconds(stage==40?.25:stage==11?5:1.5).Ticks.ToString());
     }
 }

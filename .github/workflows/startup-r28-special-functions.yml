@@ -9,6 +9,9 @@ name: Startup R28 plant and zombie special functions - scoped real Unity
       desktop_ui:
         type: boolean
         default: false
+      desktop_play:
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -435,11 +438,11 @@ jobs:
         PY
 
         '
-    - name: Run MainMenu, almanac and board round trip through desktop input
+    - name: Play the requested desktop route in Unity
       if: inputs.desktop_ui
       shell: bash
       env:
-        GODSPVZ_GAMEPLAY_ROUTE: desktop_ui
+        GODSPVZ_GAMEPLAY_ROUTE: ${{ inputs.desktop_play && 'desktop_play' || 'desktop_ui' }}
         LIBGL_ALWAYS_SOFTWARE: '1'
       run: |
         set -euo pipefail
@@ -449,7 +452,12 @@ jobs:
         UNITY="$(cat "$OUT/unity-path.txt")"
         PROJECT="$(cat "$OUT/project-path.txt")"
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
-        timeout --signal=TERM 550s xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-ui"
+        xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-ui"
+        if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_play ]; then
+          GODSPVZ_EXPECTED_SAVED_LEVEL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["disk_save_level"])' "$OUT/desktop-ui/GAMEPLAY-RESULT.json")" \
+          GODSPVZ_GAMEPLAY_ROUTE=desktop_reload_save \
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-reload"
+        fi
     - name: Return Personal seat
       if: always()
       shell: bash
@@ -485,6 +493,9 @@ jobs:
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/OS-INPUT-COMMANDS.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/COMBAT-EVENTS.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/BATTLE-STATE.jsonl
+          ${{ runner.temp }}/stage9-startup-r2/desktop-ui/BANK-OBSERVATIONS.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/screens/
+          ${{ runner.temp }}/stage9-startup-r2/desktop-reload/GAMEPLAY-RESULT.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-reload/HOST-RESULT.json
         if-no-files-found: warn
         retention-days: 90

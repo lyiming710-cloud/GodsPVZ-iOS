@@ -9,6 +9,7 @@ on:
         options:
           - special_functions
           - desktop_ui
+          - desktop_play
           - diagnostic_ipa
         default: special_functions
       special_cases:
@@ -22,11 +23,12 @@ permissions:
 
 jobs:
   special_functions:
-    if: inputs.task == 'special_functions' || inputs.task == 'desktop_ui'
+    if: inputs.task == 'special_functions' || inputs.task == 'desktop_ui' || inputs.task == 'desktop_play'
     uses: ./.github/workflows/startup-r28-special-functions.yml
     with:
       cases: ${{ inputs.special_cases }}
-      desktop_ui: ${{ inputs.task == 'desktop_ui' }}
+      desktop_ui: ${{ inputs.task == 'desktop_ui' || inputs.task == 'desktop_play' }}
+      desktop_play: ${{ inputs.task == 'desktop_play' }}
     secrets: inherit
   diagnostic_ipa:
     if: inputs.task == 'diagnostic_ipa'

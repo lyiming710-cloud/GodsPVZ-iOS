@@ -26,6 +26,7 @@ def main():
     expected = '9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364'
     assert hashlib.sha256(plugin.read_bytes()).hexdigest() == expected
     env = dict(os.environ, GODSPVZ_GAMEPLAY_OUTPUT=str(output))
+    wall_limit = 1200 if env.get('GODSPVZ_GAMEPLAY_ROUTE') == 'desktop_play' else 500
     command = [args.unity, '-force-glcore', '-disable-assembly-updater', 'GodsPVZRuntime1.dll', '-projectPath', args.project,
                '-executeMethod', 'GodsPVZGameplayAuditR28.Begin',
                '-logFile', str(output / 'gameplay-unity.log')]
@@ -87,7 +88,7 @@ def main():
                 if elapsed > 90 and not (output / 'GAMEPLAY-RESULT.json').exists():
                     exception = 'EDITOR_BOOTSTRAP_DID_NOT_REACH_HELPER_WITHIN_90_SECONDS'
                     break
-                if time.monotonic() - start > 500:
+                if time.monotonic() - start > wall_limit:
                     timeout = True
                     break
                 request_path = output / 'INPUT-REQUEST.json'
