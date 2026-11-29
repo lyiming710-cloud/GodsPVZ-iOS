@@ -125,6 +125,7 @@ public static class GodsPVZSpecialAuditR28 {
   preparation.GetMethod("ImportOfficialTmpResources",BF).Invoke(null,null);
   foreach(string method in new[]{"RebindOfficialShaders","RestoreOriginalEmptyFontAtlases","PreserveFontAtlases"})preparation.GetMethod(method,BF).Invoke(null,new[]{prepReport});
   AssetDatabase.SaveAssets();AssetDatabase.Refresh();
+  GodsPVZStartupAudit.ReimportZombieAlmanacWindow();
  }
  public static void Begin(){
   folder=Environment.GetEnvironmentVariable("GODSPVZ_SPECIAL_EVIDENCE");Directory.CreateDirectory(folder);report=new Report();Save();
