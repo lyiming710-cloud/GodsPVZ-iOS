@@ -18,7 +18,7 @@
 
 这些实例处于隔离的非活动根对象下；植物原始 Awake 由测试入口显式调用。不会把状态值验证称为连续动画、正常寻路或正常解锁关卡通过。测试会记录全部 18 个场景的异常，单项失败后继续收集本批其他结果，最后按实际结果退出。
 
-工作流 `startup-r28-special-functions.yml` 使用现有 R28 环境准备，只运行这一个专项批次。已有静态、原生对照、完整 IL2CPP 编译和 IPA 导出不随本轮重跑。已注册入口 `bulk401-startup-runtime-gate.yml` 指向本专项；完整导出模板仍保存在 `startup-r28-diagnostic-ipa.yml`。
+工作流 `startup-r28-special-functions.yml` 使用现有 R28 环境准备，集中执行这批专项。已注册入口 `bulk401-startup-runtime-gate.yml` 默认选择 `special_functions`。需要打包时，可用同一入口选择 `diagnostic_ipa`，调用已保存的导出模板。
 
 首轮 [Run 40919742494](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/40919742494) 启动了真实 Unity。18 项都在准备实例时退出。工作流漏掉了上一轮游玩用的预制体序列化输入。探针又依赖未载入的组件 ID，因而把 CherryBlaster 选为狙击豌豆，把 ArmedFlag 选为普通僵尸，并找不到其他较高 ID 的预制体。该轮没有测到技能方法的结果。
 

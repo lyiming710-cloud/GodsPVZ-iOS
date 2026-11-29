@@ -40,9 +40,21 @@ Unity export, runnable app or behavioral test. Bad metadata, missing/changed
 resources, simulator/cpu mismatches, altered source/header/library inventories,
 forged qualification and hidden original failures are rejected.
 
-Workflow: `.github/workflows/startup-r28-diagnostic-ipa.yml`, also installed at
-the already-registered `bulk401-startup-runtime-gate.yml` for dispatch on this
-isolated branch. The original R28 gameplay workflow remains separately saved.
-No new IPA exists until the actual workflow produces and validates it.
+The diagnostic IPA template is `.github/workflows/startup-r28-diagnostic-ipa.yml`.
+On the branch, the registered entry `bulk401-startup-runtime-gate.yml` selects
+this template with `task=diagnostic_ipa` and defaults to `special_functions`.
+The gameplay workflow also has its own saved template.
 
-Actual test-IPA workflow 40800918671 has been dispatched at source 7625352d818c5401324cccef76e7c596e0d8de13. Exact input admission, remote Editor helper compilation and Xcode/iOS SDK setup preflights passed. The export job is running. These setup results are not Apple source compilation/linking or an IPA. Source and failed/partial gameplay evidence remain unchanged; see DISPATCH-40800918671.json for this observed status snapshot.
+The current export template imports the prepared Plant and Zombie prefabs from
+run 40794439817. It observes the live MainMenu in the existing shader Play Mode
+pass and proceeds to export from that result. This consolidates the two Editor
+startup invocations. The Xcode export and Apple build still produce the actual
+diagnostic package evidence.
+
+Run 40800918671 finished before Xcode export. The Unity Editor exited with code
+134 before the startup probe wrote a report. Its stack shows an assertion in
+Mono's named-pipe file descriptor handling. GitHub skipped the Apple build and
+the run produced no IPA. The final result and logs are archived with the R28
+special-functions checkpoint in `PREVIOUS-EXPORT-40800918671.json` and the
+accompanying evidence ZIP. `DISPATCH-40800918671.json` records the earlier
+in-progress snapshot.

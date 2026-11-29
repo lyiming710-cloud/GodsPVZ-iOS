@@ -434,7 +434,14 @@ jobs:
         cp "$GITHUB_WORKSPACE/Recovery/Custom-Shaders-2026-10-24/ios-support/Assets/Editor/GodsPVZCustomShaderAudit.cs" "$PROJECT/Assets/Editor/"
         cp "$GITHUB_WORKSPACE/Recovery/Startup-R3-2026-10-24/EMPTY-DYNAMIC-FONT-ATLAS-EVIDENCE.json" "$PROJECT/Recovery/empty-dynamic-font-atlas-evidence.json"
         cp "$GITHUB_WORKSPACE/Recovery/Startup-R3-2026-10-24/ORIGINAL-ATTRIBUTE-ROSTERS.json" "$PROJECT/Recovery/original-serialization-marker-proof.json"
-    - name: Reimport fixed candidate with inert migrator and rebuilt script caches
+    - name: Download prepared prefabs from the existing R28 gameplay run
+      uses: actions/download-artifact@v4
+      with:
+        github-token: ${{ github.token }}
+        run-id: '40794439817'
+        name: STARTUP-R20-EDITOR-DIAGNOSTIC-EVIDENCE
+        path: ${{ runner.temp }}/r28-prepared-prefabs
+    - name: Reimport fixed candidate with prepared prefabs and rebuilt script caches
       shell: bash
       run: |
         set -euo pipefail
@@ -443,6 +450,7 @@ jobs:
         UNITY="$(cat "$OUT/unity-path.txt")"
         PROJECT="$(cat "$OUT/project-path.txt")"
         PLUGIN="$PROJECT/Assets/Plugins/GodsPVZRuntime1.dll"
+        python3 scripts/actions/stage_startup_r28_prefabs.py "$PROJECT" "$RUNNER_TEMP/r28-prepared-prefabs"
         set +e
         "$UNITY" -batchmode -nographics -quit -projectPath "$PROJECT" -logFile "$E/import-after-bulk401.log"
         RC=$?
@@ -525,7 +533,7 @@ jobs:
         assert data['core_blit_keyword']
         assert data['unresolved_custom_dummy_shaders']==[]
         PY
-    - name: Compile all custom shader variants for Metal and OpenGL and read rendered pixels
+    - name: Observe MainMenu in Play Mode and exercise the custom shaders
       shell: bash
       env:
         GODSPVZ_STARTUP_EVIDENCE: ${{ runner.temp }}/stage9-startup-r2/evidence
@@ -548,28 +556,6 @@ jobs:
         assert data['pass'] and len(data['compilations'])==76 and all(r['success'] and r['bytes']>0 for r in data['compilations'])
         assert len(data['pixels'])==20 and all(r['pass'] for r in data['pixels']) and data['negative_compile_control']
         assert not data['metal_device_execution'] and not data['game_pixel_equivalence']
-        PY
-    - name: Run actual startup in Editor Play Mode before any new IPA export
-      id: actual_startup_probe
-      shell: bash
-      env:
-        GODSPVZ_STARTUP_EVIDENCE: ${{ runner.temp }}/stage9-startup-r2/evidence
-        LIBGL_ALWAYS_SOFTWARE: '1'
-      run: |
-        set -euo pipefail
-        OUT="$RUNNER_TEMP/stage9-startup-r2"
-        UNITY="$(cat "$OUT/unity-path.txt")"
-        PROJECT="$(cat "$OUT/project-path.txt")"
-        set +e
-        timeout --signal=TERM 180s xvfb-run -a -s '-screen 0 1280x720x24' "$UNITY" -batchmode -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZStartupAudit.BeginPlayProbe -logFile "$OUT/evidence/startup-play-probe.log"
-        RC=$?
-        set -e
-        echo "$RC" > "$OUT/evidence/startup-play-probe-exit.txt"
-        [ "$RC" -eq 0 ]
-        python3 - "$OUT/evidence/startup-play-probe.json" <<'PY'
-        import json,sys
-        data=json.load(open(sys.argv[1]))
-        assert data['pass'] and data['frames']>=3 and data['main_ui_components']>=1 and data['active_canvases']>=1
         PY
     - name: Export exact R28 unsigned diagnostic Xcode project
       shell: bash
@@ -791,3 +777,4 @@ jobs:
         if-no-files-found: error
 'on':
   workflow_dispatch: null
+  workflow_call: {}

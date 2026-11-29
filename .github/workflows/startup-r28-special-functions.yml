@@ -1,6 +1,7 @@
 name: Startup R28 plant and zombie special functions - scoped real Unity
 'on':
   workflow_dispatch: {}
+  workflow_call: {}
 permissions:
   contents: read
   actions: read
@@ -372,18 +373,7 @@ jobs:
         OUT="$RUNNER_TEMP/stage9-startup-r2"
         UNITY="$(cat "$OUT/unity-path.txt")"
         PROJECT="$(cat "$OUT/project-path.txt")"
-        python3 - "$PROJECT" "$RUNNER_TEMP/r28-prepared-prefabs" <<'PY'
-        from pathlib import Path
-        import json, shutil, sys
-
-        project, artifact = map(Path, sys.argv[1:])
-        for owner in ("plant", "zombie"):
-            snapshot = artifact / f"{owner}-source-restoration"
-            records = json.loads((snapshot / "SOURCE-RESTORATION.json").read_text())["records"]
-            for record in records:
-                destination = project / record["file"]
-                shutil.copyfile(snapshot / "after" / destination.name, destination)
-        PY
+        python3 scripts/actions/stage_startup_r28_prefabs.py "$PROJECT" "$RUNNER_TEMP/r28-prepared-prefabs"
         "$UNITY" -batchmode -nographics -quit -projectPath "$PROJECT" -logFile "$OUT/evidence/special-prefab-import.log"
     - name: Run one real Unity special-functions batch on original prefab clones
       shell: bash
