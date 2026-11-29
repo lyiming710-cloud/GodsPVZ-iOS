@@ -358,6 +358,33 @@ jobs:
         cp "$GITHUB_WORKSPACE/scripts/actions/GodsPVZSpecialAuditR28.cs" "$PROJECT/Assets/Editor/"
 
         '
+    - name: Download the prepared prefab inputs from the prior gameplay run
+      uses: actions/download-artifact@v4
+      with:
+        github-token: ${{ github.token }}
+        run-id: '40794439817'
+        name: STARTUP-R20-EDITOR-DIAGNOSTIC-EVIDENCE
+        path: ${{ runner.temp }}/r28-prepared-prefabs
+    - name: Import the existing prepared prefabs and R28 plugin
+      shell: bash
+      run: |
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/stage9-startup-r2"
+        UNITY="$(cat "$OUT/unity-path.txt")"
+        PROJECT="$(cat "$OUT/project-path.txt")"
+        python3 - "$PROJECT" "$RUNNER_TEMP/r28-prepared-prefabs" <<'PY'
+        from pathlib import Path
+        import json, shutil, sys
+
+        project, artifact = map(Path, sys.argv[1:])
+        for owner in ("plant", "zombie"):
+            snapshot = artifact / f"{owner}-source-restoration"
+            records = json.loads((snapshot / "SOURCE-RESTORATION.json").read_text())["records"]
+            for record in records:
+                destination = project / record["file"]
+                shutil.copyfile(snapshot / "after" / destination.name, destination)
+        PY
+        "$UNITY" -batchmode -nographics -quit -projectPath "$PROJECT" -logFile "$OUT/evidence/special-prefab-import.log"
     - name: Run one real Unity special-functions batch on original prefab clones
       shell: bash
       env:

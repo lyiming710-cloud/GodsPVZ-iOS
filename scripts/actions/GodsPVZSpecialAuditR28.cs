@@ -33,58 +33,67 @@ public static class GodsPVZSpecialAuditR28 {
  static void RunCase(string n,string setup,Action action){current=new Case{name=n,setup=setup};report.cases.Add(current);try{action();current.status="PASS_CONTROLLED_SCOPE";}catch(Exception e){while(e is TargetInvocationException&&e.InnerException!=null)e=e.InnerException;current.status="FAIL";current.exception=e.ToString();}Save();}
  static object New(string name){var t=T(name);if(typeof(Component).IsAssignableFrom(t)){var go=new GameObject("SpecialFixture-"+name);go.transform.SetParent(root.transform,false);return go.AddComponent(t);}return Activator.CreateInstance(t);}
  static IList NewList(object owner,string field){var list=(IList)Activator.CreateInstance(owner.GetType().GetField(field,BF).FieldType);Set(owner,field,list);return list;}
- static Component Clone(string owner,int id){
-  var type=T(owner);var selected=AssetDatabase.GetAllAssetPaths().Where(p=>p.StartsWith("Assets/Resources/",StringComparison.Ordinal)&&p.EndsWith(".prefab",StringComparison.Ordinal)&&p.IndexOf("/"+owner+"/",StringComparison.OrdinalIgnoreCase)>=0)
-   .OrderBy(p=>p,StringComparer.Ordinal).Select(p=>new{path=p,go=AssetDatabase.LoadAssetAtPath<GameObject>(p)}).Select(x=>new{ x.path,x.go,c=x.go.GetComponent(type) }).First(x=>x.c!=null&&Convert.ToInt32(Read(x.c,"ID"))==id);
-  var copy=UnityEngine.Object.Instantiate(selected.go,root.transform,false);var c=copy.GetComponent(type);foreach(var b in copy.GetComponentsInChildren<MonoBehaviour>(true))b.enabled=false;
-  current.prefab=selected.path;Observe(owner+".prefab_ID",Read(c,"ID"));
-  if(owner=="Plant")Call(c,"Awake"); // Actual original initialization, invoked explicitly in this inactive fixture.
-  else Set(c,"animator",((GameObject)Read(c,"animationGroup")).GetComponent<Animator>());
-  Set(c,"buffManager",New("BuffManager"));return c;
+ static Component Clone(string owner, string resourceName, int id) {
+  string resourcePath = "prefabs/" + owner.ToLowerInvariant() + "/" + resourceName;
+  current.prefab = resourcePath;
+  var prefab = Resources.Load<GameObject>(resourcePath);
+  current.prefab = AssetDatabase.GetAssetPath(prefab);
+  var clone = UnityEngine.Object.Instantiate(prefab, root.transform, false);
+  var unit = clone.GetComponent(T(owner));
+  foreach (var behaviour in clone.GetComponentsInChildren<MonoBehaviour>(true))
+   behaviour.enabled = false;
+
+  Equal(owner + ".prefab_ID", Read(unit, "ID"), id);
+  if (owner == "Plant")
+   Call(unit, "Awake");
+  if (resourceName == "snowbeast")
+   Set(unit, "animator", ((GameObject)Read(unit, "animationGroup")).GetComponent<Animator>());
+  Set(unit, "buffManager", New("BuffManager"));
+  return unit;
  }
  static object Skill(){return JsonUtility.FromJson(plan.sniper_skill_json,T("Skill"));}
  static void RunTests(){
   root=new GameObject("R28-Controlled-Special-Fixture");root.SetActive(false);
   RunCase("sniper_charge_reaches_one_layer_and_updates_original_UI","Original sniper prefab; original serialized Skill default (4/12, cap 2); add 8",()=>{
-   var p=Clone("Plant",0);var s=Skill();Set(p,"skill",s);Set(p,"skillOngoing",false);Call(p,"SkillTryCharging",8f);Equal("layers",Read(s,"chargedLayer"),1);Equal("charge",F(s,"chargeTicking"),0f);
+   var p=Clone("Plant", "peasniper", 0);var s=Skill();Set(p,"skill",s);Set(p,"skillOngoing",false);Call(p,"SkillTryCharging",8f);Equal("layers",Read(s,"chargedLayer"),1);Equal("charge",F(s,"chargeTicking"),0f);
   });
   RunCase("sniper_charge_stops_at_layer_cap","Original sniper prefab; layer 1, charge 0, add 48, cap 2",()=>{
-   var p=Clone("Plant",0);var s=Skill();Set(s,"chargedLayer",1);Set(s,"chargeTicking",0f);Set(p,"skill",s);Set(p,"skillOngoing",false);Call(p,"SkillTryCharging",48f);Equal("layers",Read(s,"chargedLayer"),2);Equal("charge",F(s,"chargeTicking"),12f);
+   var p=Clone("Plant", "peasniper", 0);var s=Skill();Set(s,"chargedLayer",1);Set(s,"chargeTicking",0f);Set(p,"skill",s);Set(p,"skillOngoing",false);Call(p,"SkillTryCharging",48f);Equal("layers",Read(s,"chargedLayer"),2);Equal("charge",F(s,"chargeTicking"),12f);
   });
   RunCase("ongoing_skill_prevents_charging_when_configured","Original sniper prefab; configured ongoing/preventCharge boundary",()=>{
-   var p=Clone("Plant",0);var s=Skill();Set(p,"skill",s);Set(p,"skillOngoing",true);Set(s,"isPreventCharge",true);Call(p,"SkillTryCharging",8f);Equal("layers",Read(s,"chargedLayer"),0);Equal("charge",F(s,"chargeTicking"),4f);
+   var p=Clone("Plant", "peasniper", 0);var s=Skill();Set(p,"skill",s);Set(p,"skillOngoing",true);Set(s,"isPreventCharge",true);Call(p,"SkillTryCharging",8f);Equal("layers",Read(s,"chargedLayer"),0);Equal("charge",F(s,"chargeTicking"),4f);
   });
   foreach(string function in new[]{"Function1","Function13"})RunCase(function+"_actual_damage_scaling","Original sniper prefab; raw Skill value 1.4; actual Damage object starts at 100",()=>{
-   var p=Clone("Plant",0);var s=Skill();Set(p,"skill",s);var d=New("Damage");Set(d,"damagePoint",100f);Static("SkillManager",function,p,null,null,d);Equal("damagePoint",F(d,"damagePoint"),100f*1.399999976158142f);
+   var p=Clone("Plant", "peasniper", 0);var s=Skill();Set(p,"skill",s);var d=New("Damage");Set(d,"damagePoint",100f);Static("SkillManager",function,p,null,null,d);Equal("damagePoint",F(d,"damagePoint"),100f*1.399999976158142f);
   });
   RunCase("sunflower_skill_actual_cooldown","Original sunflower prefab; global Skill 4 level-1 value from original Skills/4.json",()=>{
-   var p=Clone("Plant",1);var s=Skill();Set(s,"value_float",new[]{plan.sunflower_skill_value});Set(p,"skill",s);Static("SkillManager","Function4",p,null,null,null);Equal("attackIntervalCountdown",F(p,"attackIntervalCountdown"),2.4f/(plan.sunflower_skill_value-2f));
+   var p=Clone("Plant", "sunflower", 1);var s=Skill();Set(s,"value_float",new[]{plan.sunflower_skill_value});Set(p,"skill",s);Static("SkillManager","Function4",p,null,null,null);Equal("attackIntervalCountdown",F(p,"attackIntervalCountdown"),2.4f/(plan.sunflower_skill_value-2f));
   });
   RunCase("chomper_finishes_devour_and_updates_original_barrel_UI","Original Viking Chomper prefab, order 1; maxHP1000, stored900, devour1300",()=>{
-   var p=Clone("Plant",6);Set(p,"order",1);Set(p,"maxHealthPoint",1000f);Set(p,"pT_chomperviking_barrelsPoint",900f);Set(p,"pT_chomperviking_devourPoint",1300f);Set(p,"pC_chomperviking_devour",true);Call(p,"PC_ChompervikingDevourEnd");Equal("barrels",F(p,"pT_chomperviking_barrelsPoint"),2000f);Equal("devourPoint",F(p,"pT_chomperviking_devourPoint"),0f);Equal("devouring",Read(p,"pC_chomperviking_devour"),false);
+   var p=Clone("Plant", "chomperviking", 6);Set(p,"order",1);Set(p,"maxHealthPoint",1000f);Set(p,"pT_chomperviking_barrelsPoint",900f);Set(p,"pT_chomperviking_devourPoint",1300f);Set(p,"pC_chomperviking_devour",true);Call(p,"PC_ChompervikingDevourEnd");Equal("barrels",F(p,"pT_chomperviking_barrelsPoint"),2000f);Equal("devourPoint",F(p,"pT_chomperviking_devourPoint"),0f);Equal("devouring",Read(p,"pC_chomperviking_devour"),false);
   });
   RunCase("sunflower_heals_three_by_three_with_actual_damage_text","Original sunflower and sniper prefabs; controlled 3x3 Map/Rows/Grids; each neighbor HP100/1000; ATK50",()=>{
-   var p=Clone("Plant",1);Set(p,"attackPoint",50f);Set(p,"GridX",1);Set(p,"GridY",1);var board=New("Board");var map=New("Map");Set(board,"map",map);Set(p,"board",board);var rows=NewList(map,"rows");var targets=new List<object>();
-   for(int y=0;y<3;y++){var row=New("Row");var grids=NewList(row,"grids");rows.Add(row);for(int x=0;x<3;x++){var grid=New("Grid");var n=Clone("Plant",0);Set(n,"healthPoint",100f);Set(n,"maxHealthPoint",1000f);Set(grid,"plant_common",n);grids.Add(grid);targets.Add(n);}}
+   var p=Clone("Plant", "sunflower", 1);Set(p,"attackPoint",50f);Set(p,"GridX",1);Set(p,"GridY",1);var board=New("Board");var map=New("Map");Set(board,"map",map);Set(p,"board",board);var rows=NewList(map,"rows");var targets=new List<object>();
+   for(int y=0;y<3;y++){var row=New("Row");var grids=NewList(row,"grids");rows.Add(row);for(int x=0;x<3;x++){var grid=New("Grid");var n=Clone("Plant", "peasniper", 0);Set(n,"healthPoint",100f);Set(n,"maxHealthPoint",1000f);Set(grid,"plant_common",n);grids.Add(grid);targets.Add(n);}}
    var atk=Convert.ToSingle(Call(p,"GetATK"));Equal("effectiveATK",atk,50f);Call(p,"PC_SunflowerHeal");for(int i=0;i<targets.Count;i++)Equal("neighbor"+i+".HP",F(targets[i],"healthPoint"),100f+atk*1.2f);
   });
   RunCase("zombie_element_armor_gate","Original ordinary-zombie prefab; armor1Type4 and HP100 vs HP0; ElementType0",()=>{
-   var z=Clone("Zombie",0);Set(z,"armor1Type",4);Set(z,"armor1Point",100f);var e=Enum.ToObject(T("ElementType"),0);Equal("armored",Call(z,"ZC_Element",e,0),false);Set(z,"armor1Point",0f);Equal("brokenArmor",Call(z,"ZC_Element",e,0),true);
+   var z=Clone("Zombie", "zombie", 0);Set(z,"armor1Type",4);Set(z,"armor1Point",100f);var e=Enum.ToObject(T("ElementType"),0);Equal("armored",Call(z,"ZC_Element",e,0),false);Set(z,"armor1Point",0f);Equal("brokenArmor",Call(z,"ZC_Element",e,0),true);
   });
   RunCase("ladder_place_start_uses_original_animator","Original Ladder Raider prefab; explicit placement-start invocation, no motion claim",()=>{
-   var z=Clone("Zombie",16);Set(z,"ladderZombie_place",false);Call(z,"ZC_LadderPlaceStart");Equal("placing",Read(z,"ladderZombie_place"),true);Observe("originalController",((Animator)Read(z,"animator")).runtimeAnimatorController.name);
+   var z=Clone("Zombie", "laddersaboteurs", 16);Set(z,"ladderZombie_place",false);Call(z,"ZC_LadderPlaceStart");Equal("placing",Read(z,"ladderZombie_place"),true);Observe("originalController",((Animator)Read(z,"animator")).runtimeAnimatorController.name);
   });
   RunCase("pole_jump_start_uses_original_animator","Original pole-vanguard prefab; explicit jump-start invocation, no path or motion claim",()=>{
-   var z=Clone("Zombie",23);Set(z,"poleZombie_jump",false);Call(z,"ZC_PoleJump");Equal("jumping",Read(z,"poleZombie_jump"),true);Observe("originalController",((Animator)Read(z,"animator")).runtimeAnimatorController.name);
+   var z=Clone("Zombie", "polevaulter", 23);Set(z,"poleZombie_jump",false);Call(z,"ZC_PoleJump");Equal("jumping",Read(z,"poleZombie_jump"),true);Observe("originalController",((Animator)Read(z,"animator")).runtimeAnimatorController.name);
   });
   RunCase("snowbeast_rest_recovers","Original Snowbeast prefab; resting and stamina9.99; one real Unity deltaTime update",()=>{
-   var z=Clone("Zombie",13);Set(z,"snowbeast_isRest",true);Set(z,"snowbeast_restTime",9.99f);Set(z,"isStant",false);float expected=Math.Min(10f,9.99f+Time.deltaTime);Observe("deltaTime",Time.deltaTime);Call(z,"ZC_Snowbeast");Equal("stamina",F(z,"snowbeast_restTime"),expected);if(expected>=10f)Equal("restEnded",Read(z,"snowbeast_isRest"),false);
+   var z=Clone("Zombie", "snowbeast", 13);Set(z,"snowbeast_isRest",true);Set(z,"snowbeast_restTime",9.99f);Set(z,"isStant",false);float expected=Math.Min(10f,9.99f+Time.deltaTime);Observe("deltaTime",Time.deltaTime);Call(z,"ZC_Snowbeast");Equal("stamina",F(z,"snowbeast_restTime"),expected);if(expected>=10f)Equal("restEnded",Read(z,"snowbeast_isRest"),false);
   });
   foreach(int action in new[]{0,1,2,3,4})RunCase("snowbeast_consumption_mode_"+action,"Original Snowbeast prefab; stamina10; actual TranToStant and animator callees on exhaustion; HP UI intentionally null",()=>{
-   var z=Clone("Zombie",13);Set(z,"snowbeast_restTime",10f);Set(z,"snowbeast_isRest",false);Set(z,"hpUIController",null);Set(z,"updateRate",1f);Call(z,"ZC_SnowbeastDeplete",action);float consume=action==0||action==2?.75f:action==1?.15f:action==3?9999999f:0f;Equal("stamina",F(z,"snowbeast_restTime"),Math.Max(0f,10f-consume));if(action==3)Equal("resting",Read(z,"snowbeast_isRest"),true);
+   var z=Clone("Zombie", "snowbeast", 13);Set(z,"snowbeast_restTime",10f);Set(z,"snowbeast_isRest",false);Set(z,"hpUIController",null);Set(z,"updateRate",1f);Call(z,"ZC_SnowbeastDeplete",action);float consume=action==0||action==2?.75f:action==1?.15f:action==3?9999999f:0f;Equal("stamina",F(z,"snowbeast_restTime"),Math.Max(0f,10f-consume));if(action==3)Equal("resting",Read(z,"snowbeast_isRest"),true);
   });
   RunCase("snowbeast_impact_clears_actual_references","Original Snowbeast prefab; explicit Device reference and empty EnemyPath list",()=>{
-   var z=Clone("Zombie",13);Set(z,"targetDevice",New("Device"));NewList(z,"path");Call(z,"ZC_SnowbeastImpactReset");Equal("targetDeviceNull",Read(z,"targetDevice")==null,true);Equal("pathNull",Read(z,"path")==null,true);
+   var z=Clone("Zombie", "snowbeast", 13);Set(z,"targetDevice",New("Device"));NewList(z,"path");Call(z,"ZC_SnowbeastImpactReset");Equal("targetDeviceNull",Read(z,"targetDevice")==null,true);Equal("pathNull",Read(z,"path")==null,true);
   });
  }
  public static void Begin(){

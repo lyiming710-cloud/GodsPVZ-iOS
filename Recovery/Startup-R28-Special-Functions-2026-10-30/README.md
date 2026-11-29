@@ -20,7 +20,9 @@
 
 工作流 `startup-r28-special-functions.yml` 使用现有 R28 环境准备，只运行这一个专项批次。已有静态、原生对照、完整 IL2CPP 编译和 IPA 导出不随本轮重跑。已注册入口 `bulk401-startup-runtime-gate.yml` 指向本专项；完整导出模板仍保存在 `startup-r28-diagnostic-ipa.yml`。
 
-**当前真实 Unity 状态：[Run 40919742494](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/40919742494) 已启动，源提交 `7e7dfd67054defa8abd01d20da1622061d7a2161`，结果待实测。** 该运行只有 `special_functions` 一个 job。本地新增 Editor 入口已完成实际 Unity API 编译；最终运行由此次导入编译执行，不据此提前宣布专项通过。
+首轮 [Run 40919742494](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/40919742494) 启动了真实 Unity。18 项都在准备实例时退出。工作流漏掉了上一轮游玩用的预制体序列化输入。探针又依赖未载入的组件 ID，因而把 CherryBlaster 选为狙击豌豆，把 ArmedFlag 选为普通僵尸，并找不到其他较高 ID 的预制体。该轮没有测到技能方法的结果。
+
+下一轮直接复用 [Run 40794439817](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/40794439817) 留存的已准备预制体，沿用独立导入步骤。探针通过游戏资源路径加载具体预制体，核对实例 ID 后执行现有 18 个场景。已有受控算法结果继续有效。
 
 ## 前次导出实情
 
