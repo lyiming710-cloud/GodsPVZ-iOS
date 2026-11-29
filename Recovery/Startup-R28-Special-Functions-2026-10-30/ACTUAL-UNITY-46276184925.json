@@ -1,0 +1,213 @@
+{
+    "scope": "REAL_UNITY_CONTROLLED_ORIGINAL_PREFAB_SPECIAL_FUNCTIONS_NOT_NORMAL_LEVEL_PLAY",
+    "candidate_sha256": "9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364",
+    "sdk_sha256": "51f72bcd146c5571f642f3c4149f0545eb704fd325d83eb0f7c4ca2deec14c2b",
+    "status": "PASS_CONTROLLED_SCOPE",
+    "pass": true,
+    "game_dll_changed": false,
+    "controlled_instances_created": true,
+    "test_fields_assigned": true,
+    "save_or_unlock_edited": false,
+    "normal_gameplay_proven": false,
+    "animation_motion_proven": false,
+    "cases": [
+        {
+            "name": "sunflower_heals_three_by_three_with_actual_damage_text",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/plant/Peasniper.prefab",
+            "setup": "Original sunflower and sniper prefabs; controlled 3x3 Map/Rows/Grids; each neighbor HP100/1000; ATK50",
+            "observed": [
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "1"
+                },
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "Plant.prefab_ID",
+                    "value": "0"
+                },
+                {
+                    "name": "effectiveATK",
+                    "value": "42480000"
+                },
+                {
+                    "name": "neighbor0.HP",
+                    "value": "43200000"
+                },
+                {
+                    "name": "neighbor1.HP",
+                    "value": "43200000"
+                },
+                {
+                    "name": "neighbor2.HP",
+                    "value": "43200000"
+                },
+                {
+                    "name": "neighbor3.HP",
+                    "value": "43200000"
+                },
+                {
+                    "name": "neighbor4.HP",
+                    "value": "43200000"
+                },
+                {
+                    "name": "neighbor5.HP",
+                    "value": "43200000"
+                },
+                {
+                    "name": "neighbor6.HP",
+                    "value": "43200000"
+                },
+                {
+                    "name": "neighbor7.HP",
+                    "value": "43200000"
+                },
+                {
+                    "name": "neighbor8.HP",
+                    "value": "43200000"
+                }
+            ]
+        },
+        {
+            "name": "snowbeast_consumption_mode_3",
+            "status": "PASS_CONTROLLED_SCOPE",
+            "exception": "",
+            "prefab": "Assets/Resources/prefabs/zombie/Snowbeast.prefab",
+            "setup": "Original Snowbeast prefab; stamina10; actual TranToStant and animator callees on exhaustion; HP UI intentionally null",
+            "observed": [
+                {
+                    "name": "Zombie.prefab_ID",
+                    "value": "13"
+                },
+                {
+                    "name": "stamina",
+                    "value": "00000000"
+                },
+                {
+                    "name": "resting",
+                    "value": "True"
+                }
+            ]
+        }
+    ],
+    "errors": [],
+    "warnings": [
+        {
+            "type": "Warning",
+            "message": "Serialization depth limit 10 exceeded at 'ElementManager.zombie'. There may be an object composition cycle in one or more of your serialized classes.\n\nSerialization hierarchy:\n11: ElementManager.zombie\n10: Element.manager\n9: ElementManager.elements\n8: Element.manager\n7: ElementManager.elements\n6: Element.manager\n5: ElementManager.elements\n4: Element.manager\n3: ElementManager.elements\n2: Element.manager\n1: Damage.elements\n0: Projectile.damage\n",
+            "stack": "UnityEngine.Resources:Load<Projectile> (string)\nInternalResourceLoader:Load<Projectile> (string)\nResourceManager:Start ()\nGameStart:Start ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Serialization depth limit 10 exceeded at 'ElementManager.zombie'. There may be an object composition cycle in one or more of your serialized classes.\n\nSerialization hierarchy:\n11: ElementManager.zombie\n10: Element.manager\n9: ElementManager.elements\n8: Element.manager\n7: ElementManager.elements\n6: Element.manager\n5: ElementManager.elements\n4: Element.manager\n3: ElementManager.elements\n2: Element.manager\n1: ElementManager.elements\n0: Element.manager\n",
+            "stack": "UnityEngine.Resources:Load<Projectile> (string)\nInternalResourceLoader:Load<Projectile> (string)\nResourceManager:Start ()\nGameStart:Start ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'TextMeshPro/Sprite' does not match filename 'TextMeshPro_Sprite_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'TMPro/Sprite' does not match filename 'TMPro_Sprite'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzcq Atlas Material' does not match filename 'fzcq Atlas Material_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzjz Atlas Material' does not match filename 'fzjz Atlas Material_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'Slidefu-Regular-2 Atlas Material' does not match filename 'Slidefu-Regular-2 Atlas Material_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'LiberationSans SDF Material' does not match filename 'LiberationSans SDF Material_0'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'TextMeshPro/Sprite' does not match filename 'TextMeshPro_Sprite'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzcq Atlas Material' does not match filename 'fzcq Atlas Material_1'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzcq Atlas Material' does not match filename 'fzcq Atlas Material_2'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Main Object Name 'fzjz Atlas Material' does not match filename 'fzjz Atlas Material_1'",
+            "stack": "UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Serialization depth limit 10 exceeded at 'ElementManager.zombie'. There may be an object composition cycle in one or more of your serialized classes.\n\nSerialization hierarchy:\n11: ElementManager.zombie\n10: Element.manager\n9: ElementManager.elements\n8: Element.manager\n7: ElementManager.elements\n6: Element.manager\n5: ElementManager.elements\n4: Element.manager\n3: ElementManager.elements\n2: Element.manager\n1: ElementManager.elements\n0: Plant.elementManager\n",
+            "stack": "UnityEngine.Resources:Load<UnityEngine.GameObject> (string)\nGodsPVZSpecialAuditR28:Clone (string,string,int) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:41)\nGodsPVZSpecialAuditR28/<>c:<RunTests>b__32_5 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:78)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:35)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:77)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:136)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Serialization depth limit 10 exceeded at 'ElementManager.zombie'. There may be an object composition cycle in one or more of your serialized classes.\n\nSerialization hierarchy:\n11: ElementManager.zombie\n10: Element.manager\n9: ElementManager.elements\n8: Element.manager\n7: ElementManager.elements\n6: Element.manager\n5: ElementManager.elements\n4: Element.manager\n3: ElementManager.elements\n2: Element.manager\n1: ElementManager.elements\n0: Zombie.elementManager\n",
+            "stack": "UnityEngine.Resources:Load<UnityEngine.GameObject> (string)\nGodsPVZSpecialAuditR28:Clone (string,string,int) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:41)\nGodsPVZSpecialAuditR28/<>c__DisplayClass32_1:<RunTests>b__12 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:115)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:35)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:136)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Animator is not playing an AnimatorController",
+            "stack": "UnityEngine.Animator:SetBool (string,bool)\nZombie:ZC_SnowbeastDeplete (int)\nSystem.Reflection.MethodBase:Invoke (object,object[])\nGodsPVZSpecialAuditR28:Call (object,string,object[]) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:26)\nGodsPVZSpecialAuditR28/<>c__DisplayClass32_1:<RunTests>b__12 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:115)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:35)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:136)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Animator is not playing an AnimatorController",
+            "stack": "UnityEngine.Animator:SetBool (int,bool)\nZombie:TranToStant (single)\nZombie:ZC_SnowbeastDeplete (int)\nSystem.Reflection.MethodBase:Invoke (object,object[])\nGodsPVZSpecialAuditR28:Call (object,string,object[]) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:26)\nGodsPVZSpecialAuditR28/<>c__DisplayClass32_1:<RunTests>b__12 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:115)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:35)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:136)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        },
+        {
+            "type": "Warning",
+            "message": "Animator is not playing an AnimatorController",
+            "stack": "UnityEngine.Animator:SetFloat (int,single)\nZombie:ResetIdleSpeed ()\nZombie:TranToStant (single)\nZombie:ZC_SnowbeastDeplete (int)\nSystem.Reflection.MethodBase:Invoke (object,object[])\nGodsPVZSpecialAuditR28:Call (object,string,object[]) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:26)\nGodsPVZSpecialAuditR28/<>c__DisplayClass32_1:<RunTests>b__12 () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:115)\nGodsPVZSpecialAuditR28:RunCase (string,string,System.Action) (at Assets/Editor/GodsPVZSpecialAuditR28.cs:35)\nGodsPVZSpecialAuditR28:RunTests () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:114)\nGodsPVZSpecialAuditR28:Tick () (at Assets/Editor/GodsPVZSpecialAuditR28.cs:136)\nUnityEditor.EditorApplication:Internal_CallUpdateFunctions ()\n"
+        }
+    ]
+}

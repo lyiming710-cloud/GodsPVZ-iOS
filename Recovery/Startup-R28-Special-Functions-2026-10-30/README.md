@@ -28,6 +28,8 @@
 
 原始报告 `ACTUAL-UNITY-46274629435.json` 保存两项异常和全部通过项。Animator 未播放控制器、音源禁用的警告也保留。通过项的范围是实际方法的受控执行及状态变化，动画与音频效果仍需在游玩中观察。
 
+[Run 46276184925](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/46276184925) 只补跑上述两项并通过。向日葵九个目标都从 100 恢复到 160 点生命。雪兽体力从 10 降为 0，休息标志为真。两次运行使用同一个游戏 DLL，合计覆盖 18 个通过的受控场景。原始结果保存在 `ACTUAL-UNITY-46276184925.json`。
+
 ## 前次导出实情
 
 Run [40800918671](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/40800918671) 在启动测试方法进入前，Unity 进程以 134 退出。原生栈位于 Mono 命名管道的 `ToFileDescriptor` 断言。没有启动报告、后续 Apple 构建或新 IPA。不能把它记为游戏方法失败，也没有证据称其根因已修复。
