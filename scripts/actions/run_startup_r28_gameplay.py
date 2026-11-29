@@ -102,9 +102,9 @@ def main():
                 last_sequence = request['sequence']
                 assert request['kind'] in ('move', 'click')
                 assert 0 <= request['x'] < 1600 and 0 <= request['y'] < 1000
-                # The Editor helper focuses its real GameView. Avoid EWMH
-                # activation commands: Xvfb has no window manager by default.
-                xdo('mousemove', '--sync', request['x'], request['y'])
+                # A click can reuse the previous coordinates. Waiting for a
+                # motion event in that case hangs; Unity observes the input below.
+                xdo('mousemove', request['x'], request['y'])
                 if request['kind'] == 'click':
                     xdo('mousedown', 1)
                     atomic_json(output / 'INPUT-ACK.json', dict(
