@@ -278,10 +278,11 @@ public static class GodsPVZGameplayAuditR28
                 var entry=All("Card_Choose").First(c=>Read(c,"almanacUIController")!=null);report.selected_plant_id=Int(entry,"plantID");
                 Request(UiPoint(entry.gameObject),"open plant details "+report.selected_plant_id);break;
             case 24:
-                action="Observe the plant detail pane, then return to the almanac home";
+                action="Observe the plant detail pane, then return to the plant list";
                 var detail=Find("Almanac_PlantDetail");
                 RequireObserved("plant_almanac_detail_from_mouse",Visible(detail)&&Int(detail,"plantID")==report.selected_plant_id,"clicked="+report.selected_plant_id+" detail="+Int(detail,"plantID"));
-                Click("ReturnHome","AlmanacUIController","return from plant almanac");break;
+                Screenshot("plant-almanac-detail");
+                Click("ClosePlantDetial","AlmanacUIController","close plant details");next=35;break;
             case 25:action="Click the zombie almanac section";Click("OpenZombieHome","AlmanacUIController","open zombie almanac");break;
             case 26:
                 action="Observe the populated zombie almanac and return to its home";
@@ -307,6 +308,10 @@ public static class GodsPVZGameplayAuditR28
                 Screenshot("mainmenu-returned");
                 bool passed=report.checks.All(c=>c.pass)&&report.runtime_errors.Count==0;
                 Finish(passed,passed?"DESKTOP_UI_ROUND_TRIP_PASS":"DESKTOP_UI_ROUND_TRIP_ERRORS_RETAINED");return;
+            case 35:
+                action="Return from the plant list to its parent almanac menu";
+                RequireObserved("plant_almanac_list_restored_from_mouse",!Visible(Find("Almanac_PlantDetail"))&&All("Card_Choose").Any(c=>Read(c,"almanacUIController")!=null),"closed plant detail and restored cards");
+                Click("ReturnHome","AlmanacUIController","return from plant list to almanac home");next=25;break;
             default:throw new InvalidOperationException("Unexpected gameplay stage");
             }
         }catch(Exception ex){while(ex is TargetInvocationException&&ex.InnerException!=null)ex=ex.InnerException;Log("Gameplay stage "+stage+" failed: "+ex.Message,ex.ToString(),LogType.Error);report.actions.Add(new ActionRow{utc=DateTime.UtcNow.ToString("o"),stage=stage,frame=Time.frameCount,action=action,scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,detail=ex.ToString()});Screenshot("blocked-stage-"+stage);Finish(false,"GAMEPLAY_BLOCKED_AT_STAGE_"+stage);return;}

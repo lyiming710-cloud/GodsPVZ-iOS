@@ -1,0 +1,258 @@
+{
+    "scope": "REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK",
+    "candidate_sha256": "9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364",
+    "workflow_head": "7da76fd56d680f1bc7612ec6242cc80e49c65c5a",
+    "status": "GAMEPLAY_BLOCKED_AT_STAGE_25",
+    "entry_route": "Live main menu and Adventure screen buttons; fresh save via the game's save API",
+    "level_name": "",
+    "original_config_sha256": "",
+    "level": -1,
+    "configured_zombie_types": -1,
+    "configured_flags": -1,
+    "configured_waves": -1,
+    "configured_sun": -1,
+    "selected_card_instance": 0,
+    "selected_plant_id": 0,
+    "bank_card_instance": 0,
+    "planting_attempts": 0,
+    "dialogue_clicks": 0,
+    "calibration_attempts": 2,
+    "last_input_sequence": 6,
+    "last_frame": 29,
+    "observed_frames": 29,
+    "unit_samples": 0,
+    "projectiles_with_live_plant_source": 0,
+    "health_decrease_events": 0,
+    "projectile_hit_count_events": 0,
+    "collection_complete": false,
+    "device_execution": false,
+    "game_fields_assigned": false,
+    "game_dll_changed": false,
+    "save_unlock_modified": false,
+    "level_data_modified": false,
+    "units_spawned_by_probe": false,
+    "unit_update_or_damage_called_by_probe": false,
+    "os_input_calibrated": true,
+    "selected_after_os_input": false,
+    "confirmed_after_os_input": false,
+    "board_started": false,
+    "plant_on_field_observed": false,
+    "plant_count_increased_after_input": false,
+    "complex_gameplay_pass": false,
+    "whole_level_completed": false,
+    "planting_blocked": false,
+    "planting_block_reason": "",
+    "coordinate_correction_x": 0.5,
+    "coordinate_correction_y": 42.0,
+    "board_start_time": -1.0,
+    "observed_game_seconds": 0.0,
+    "checks": [
+        {
+            "name": "actual_game_player_save_exists",
+            "detail": "No unlock, inventory or combat fields assigned",
+            "pass": true
+        },
+        {
+            "name": "actual_unity_input_mouse_coordinates_match_os_move",
+            "detail": "wanted=680,419.5 actual=(680.00, 419.00, 0.00)",
+            "pass": true
+        },
+        {
+            "name": "os_click_observed_3",
+            "detail": "open almanac observed=(806.00, 136.00, 0.00) button=True",
+            "pass": true
+        },
+        {
+            "name": "os_click_observed_4",
+            "detail": "open plant almanac observed=(261.00, 298.00, 0.00) button=True",
+            "pass": true
+        },
+        {
+            "name": "os_click_observed_5",
+            "detail": "open plant details 0 observed=(121.00, 523.00, 0.00) button=True",
+            "pass": true
+        },
+        {
+            "name": "plant_almanac_detail_from_mouse",
+            "detail": "clicked=0 detail=0",
+            "pass": true
+        },
+        {
+            "name": "os_click_observed_6",
+            "detail": "return from plant almanac observed=(59.00, 750.00, 0.00) button=True",
+            "pass": true
+        }
+    ],
+    "actions": [
+        {
+            "stage": 0,
+            "frame": 1,
+            "utc": "2026-11-29T17:02:16.6724860Z",
+            "action": "Use existing game save; create a normal new player only if fresh CI has none",
+            "scene": "MainMenu",
+            "detail": ""
+        },
+        {
+            "stage": 20,
+            "frame": 2,
+            "utc": "2026-11-29T17:02:18.6022190Z",
+            "action": "Calibrate GameView mouse input on the main menu",
+            "scene": "MainMenu",
+            "detail": ""
+        },
+        {
+            "stage": 20,
+            "frame": 5,
+            "utc": "2026-11-29T17:02:20.9083190Z",
+            "action": "Calibrate GameView mouse input on the main menu",
+            "scene": "MainMenu",
+            "detail": ""
+        },
+        {
+            "stage": 20,
+            "frame": 7,
+            "utc": "2026-11-29T17:02:23.3571880Z",
+            "action": "Calibrate GameView mouse input on the main menu",
+            "scene": "MainMenu",
+            "detail": ""
+        },
+        {
+            "stage": 21,
+            "frame": 9,
+            "utc": "2026-11-29T17:02:26.1911210Z",
+            "action": "Click Almanac on MainMenu",
+            "scene": "MainMenu",
+            "detail": ""
+        },
+        {
+            "stage": 22,
+            "frame": 14,
+            "utc": "2026-11-29T17:02:32.3526690Z",
+            "action": "Click the plant almanac section",
+            "scene": "MainMenu",
+            "detail": ""
+        },
+        {
+            "stage": 23,
+            "frame": 19,
+            "utc": "2026-11-29T17:02:40.5587220Z",
+            "action": "Click an available plant entry",
+            "scene": "MainMenu",
+            "detail": ""
+        },
+        {
+            "stage": 24,
+            "frame": 24,
+            "utc": "2026-11-29T17:02:49.0683480Z",
+            "action": "Observe the plant detail pane, then return to the almanac home",
+            "scene": "MainMenu",
+            "detail": ""
+        },
+        {
+            "stage": 25,
+            "frame": 29,
+            "utc": "2026-11-29T17:02:58.5689860Z",
+            "action": "Click the zombie almanac section",
+            "scene": "MainMenu",
+            "detail": "System.InvalidOperationException: No actual UI click target\n  at GodsPVZGameplayAuditR28.UiPoint (UnityEngine.GameObject go) [0x00060] in /home/runner/work/_temp/stage9-startup-r2/r3/UnityProject-AssetRipper-2.0.0/ExportedProject/Assets/Editor/GodsPVZGameplayAuditR28.cs:78 \n  at GodsPVZGameplayAuditR28.Click (System.String method, System.String owner, System.String context) [0x00000] in /home/runner/work/_temp/stage9-startup-r2/r3/UnityProject-AssetRipper-2.0.0/ExportedProject/Assets/Editor/GodsPVZGameplayAuditR28.cs:232 \n  at GodsPVZGameplayAuditR28.Tick () [0x00cd5] in /home/runner/work/_temp/stage9-startup-r2/r3/UnityProject-AssetRipper-2.0.0/ExportedProject/Assets/Editor/GodsPVZGameplayAuditR28.cs:285 "
+        }
+    ],
+    "input_observations": [
+        {
+            "sequence": 1,
+            "pressed_frame": 0,
+            "completed_frame": 4,
+            "context": "calibrate main menu GameView",
+            "kind": "move",
+            "button_seen": false,
+            "coordinate_match": false,
+            "wanted_x": 680.5,
+            "wanted_y": 421.0,
+            "observed_x": 680.0,
+            "observed_y": 463.0
+        },
+        {
+            "sequence": 2,
+            "pressed_frame": 0,
+            "completed_frame": 6,
+            "context": "calibrate main menu GameView",
+            "kind": "move",
+            "button_seen": false,
+            "coordinate_match": true,
+            "wanted_x": 680.0,
+            "wanted_y": 419.5,
+            "observed_x": 680.0,
+            "observed_y": 419.0
+        },
+        {
+            "sequence": 3,
+            "pressed_frame": 10,
+            "completed_frame": 14,
+            "context": "open almanac",
+            "kind": "click",
+            "button_seen": true,
+            "coordinate_match": true,
+            "wanted_x": 805.3750610351563,
+            "wanted_y": 136.1666717529297,
+            "observed_x": 806.0,
+            "observed_y": 136.0
+        },
+        {
+            "sequence": 4,
+            "pressed_frame": 15,
+            "completed_frame": 19,
+            "context": "open plant almanac",
+            "kind": "click",
+            "button_seen": true,
+            "coordinate_match": true,
+            "wanted_x": 260.6666564941406,
+            "wanted_y": 298.375,
+            "observed_x": 261.0,
+            "observed_y": 298.0
+        },
+        {
+            "sequence": 5,
+            "pressed_frame": 20,
+            "completed_frame": 24,
+            "context": "open plant details 0",
+            "kind": "click",
+            "button_seen": true,
+            "coordinate_match": true,
+            "wanted_x": 120.41665649414063,
+            "wanted_y": 523.2708129882813,
+            "observed_x": 121.0,
+            "observed_y": 523.0
+        },
+        {
+            "sequence": 6,
+            "pressed_frame": 25,
+            "completed_frame": 29,
+            "context": "return from plant almanac",
+            "kind": "click",
+            "button_seen": true,
+            "coordinate_match": true,
+            "wanted_x": 58.08329772949219,
+            "wanted_y": 750.2916870117188,
+            "observed_x": 59.0,
+            "observed_y": 750.0
+        }
+    ],
+    "runtime_errors": [
+        {
+            "message": "Gameplay stage 25 failed: No actual UI click target",
+            "stack": "System.InvalidOperationException: No actual UI click target\n  at GodsPVZGameplayAuditR28.UiPoint (UnityEngine.GameObject go) [0x00060] in /home/runner/work/_temp/stage9-startup-r2/r3/UnityProject-AssetRipper-2.0.0/ExportedProject/Assets/Editor/GodsPVZGameplayAuditR28.cs:78 \n  at GodsPVZGameplayAuditR28.Click (System.String method, System.String owner, System.String context) [0x00000] in /home/runner/work/_temp/stage9-startup-r2/r3/UnityProject-AssetRipper-2.0.0/ExportedProject/Assets/Editor/GodsPVZGameplayAuditR28.cs:232 \n  at GodsPVZGameplayAuditR28.Tick () [0x00cd5] in /home/runner/work/_temp/stage9-startup-r2/r3/UnityProject-AssetRipper-2.0.0/ExportedProject/Assets/Editor/GodsPVZGameplayAuditR28.cs:285 ",
+            "count": 1
+        }
+    ],
+    "limits": [
+        "Trajectory/attack observations are recorded samples, not a native behavioral equivalence proof. Preplaced devices can damage zombies.",
+        "HP loss alone does not attribute damage to plants. Projectile creation and hit counters are separate observations; exact collision target may remain unproven.",
+        "No iOS hardware, touch delivery, full-wave or whole-game acceptance is implied.",
+        "Inactive scene objects are recorded at first sight and whenever their complete observed state changes; identical inactive repeats suppressed=0. Active samples keep the original 0.2-second interval.",
+        "Normal warning OS clicks=0; visible normal ResumeGame OS clicks=0. No direct pause/timeScale writes or fallback callback invocations."
+    ],
+    "zombie_types_observed": [],
+    "active_zombie_types_observed": [],
+    "zombie_instances_observed": [],
+    "plant_instances_observed": []
+}
