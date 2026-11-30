@@ -62,6 +62,12 @@ public static class GodsPVZGameplayAuditR28
     static int WallLimit => DesktopPlay ? 1100 : 420;
     static Component aimedPlant;
     static int layersBeforeShot, aimedZombie;
+    static bool skillAimMoveRequested;
+    static readonly Dictionary<string,int> visualCounts=new Dictionary<string,int>();
+    static readonly Dictionary<int,ZombieVisualState> visualZombies=new Dictionary<int,ZombieVisualState>();
+    static readonly Dictionary<int,int> visualDamageTextFrames=new Dictionary<int,int>();
+    static int skillCaptureFrame=-1,lastVisualFrame=-1;
+    static string lastVisualFile;
     static int restartedBoard;
     static Vector2? previousSkillButtonPoint;
     static bool tutorialPlantOpened;
@@ -122,7 +128,17 @@ public static class GodsPVZGameplayAuditR28
         if(ack==null||ack.sequence!=pending.sequence)return true;
         Vector3 mouse=Input.mousePosition;pendingObservation.observed_x=mouse.x;pendingObservation.observed_y=mouse.y;pendingObservation.coordinate_match=Vector2.Distance(new Vector2(mouse.x,mouse.y),new Vector2(pending.expected_screen_x,pending.expected_screen_y))<=4;
         bool buttonDown=Input.GetMouseButton(pending.mouse_button);
-        if(buttonDown){pendingObservation.button_seen=true;if(pressedFrame<0)pressedFrame=Time.frameCount;pendingObservation.pressed_frame=pressedFrame;}
+        if(buttonDown) {
+            pendingObservation.button_seen=true;
+            if(pressedFrame<0) {
+                pressedFrame=Time.frameCount;
+                if(aimedPlant!=null&&pending.context.StartsWith("aim the charged plant skill",StringComparison.Ordinal)&&VisualCount("skill-release")<2) {
+                    VisualFrame("skill-release",aimedZombie,Instance(aimedPlant),aimedZombie,"XTest click observed by Unity at "+mouse);
+                    skillCaptureFrame=Time.frameCount+2;
+                }
+            }
+            pendingObservation.pressed_frame=pressedFrame;
+        }
         if(ack.phase=="pressed"&&pressedFrame>=0&&Time.frameCount>=pressedFrame+2)File.WriteAllText(Path.Combine(Folder,"INPUT-RELEASE-"+pending.sequence+".txt"),"Actual Unity mouse button observed for at least two frames\n");
         if(ack.phase!="complete")return true;
         // Wait for the real player loop to process release and its UI click.
@@ -136,6 +152,86 @@ public static class GodsPVZGameplayAuditR28
         pending=null;pendingObservation=null;return false;
     }
     static void Screenshot(string context) {string path=Path.Combine(Folder,"screens",Time.frameCount.ToString("D7")+"-"+context+".png");Directory.CreateDirectory(Path.GetDirectoryName(path));ScreenCapture.CaptureScreenshot(path);}
+    struct ZombieVisualState {
+        public float Health, Armor1, Armor2;
+        public bool Dying, Dead;
+        public string Elements;
+    }
+    static int VisualCount(string kind) => visualCounts.TryGetValue(kind,out var count)?count:0;
+    static void VisualFrame(string kind,int unit,int plant,int zombie,string detail,int limit=2) {
+        int index=VisualCount(kind)+1;
+        if(index>limit)return;
+        visualCounts[kind]=index;
+        if(lastVisualFrame!=Time.frameCount) {
+            string tag=kind+"-"+index;
+            Screenshot(tag);
+            lastVisualFrame=Time.frameCount;
+            lastVisualFile="screens/"+lastVisualFrame.ToString("D7")+"-"+tag+".png";
+        }
+        Event("VISUAL_"+kind.ToUpperInvariant().Replace('-','_'),unit,plant,zombie,
+            lastVisualFile+" "+detail);
+    }
+    static string ActiveElements(object zombie) {
+        var elements=Read(Read(zombie,"elementManager"),"elements")as IList;
+        if(elements==null)return "";
+        return String.Join(",",elements.Cast<object>().Where(e=>e!=null&&
+            (Convert.ToSingle(Read(e,"point"))>0||Convert.ToSingle(Read(e,"burstTime"))>0))
+            .Select(e=>F(e,"type")+(Convert.ToSingle(Read(e,"burstTime"))>0?":burst":"")));
+    }
+    static void ObserveBattleVisuals(MonoBehaviour board) {
+        if(skillCaptureFrame>=0&&Time.frameCount>=skillCaptureFrame) {
+            VisualFrame("skill-after",aimedZombie,Instance(aimedPlant),aimedZombie,"rendered after the actual left mouse click");
+            skillCaptureFrame=-1;
+        }
+        if(VisualCount("damage-number")<3)foreach(var popup in All("DamageText")) {
+            var text=Read(popup,"textMeshPro")as Component;
+            var renderer=text==null?null:text.GetComponent<Renderer>();
+            if(renderer==null||!renderer.enabled||!ScreenPoint(text.transform.position,out var point))continue;
+            int id=Instance(popup);
+            if(!visualDamageTextFrames.TryGetValue(id,out var firstFrame)){
+                visualDamageTextFrames.Add(id,Time.frameCount);
+                continue;
+            }
+            // Let the original popup animation draw beyond its initial frame.
+            if(firstFrame<0||Time.frameCount<firstFrame+2)continue;
+            string value=text.GetType().GetProperty("text")?.GetValue(text,null)as string;
+            if(!Int32.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out var amount)||amount<=0||
+                value.TrimStart().StartsWith("+",StringComparison.Ordinal))continue;
+            visualDamageTextFrames[id]=-1;
+            VisualFrame("damage-number",id,0,0,"text="+value+" screen="+point+" (Unity screen coordinates)",3);
+        }
+        var zombies=Read(Read(board,"zombieManager"),"zombieList")as IList;
+        if(zombies==null)return;
+        foreach(var zombie in zombies.OfType<Component>()) {
+            if(zombie==null||!Bool(zombie,"isOnBoard"))continue;
+            int id=Instance(zombie);
+            var state=new ZombieVisualState{
+                Health=Convert.ToSingle(Read(zombie,"healthPoint")),
+                Armor1=Convert.ToSingle(Read(zombie,"armor1Point")),
+                Armor2=Convert.ToSingle(Read(zombie,"armor2Point")),
+                Dying=Bool(zombie,"isDying"),Dead=Bool(zombie,"isDied"),
+                Elements=ActiveElements(zombie)
+            };
+            bool hadPrevious=visualZombies.TryGetValue(id,out var previous);
+            visualZombies[id]=state;
+            if(!hadPrevious)continue;
+            bool armorBroken=(previous.Armor1>0&&state.Armor1<=0)||(previous.Armor2>0&&state.Armor2<=0);
+            bool dies=(!previous.Dying&&state.Dying)||(!previous.Dead&&state.Dead);
+            bool elementChanged=previous.Elements!=state.Elements;
+            bool hit=state.Health<previous.Health||state.Armor1<previous.Armor1||state.Armor2<previous.Armor2;
+            if(!(armorBroken||dies||elementChanged||hit)||!ScreenPoint(zombie.transform.position,out var point))continue;
+            string at="zombie ID="+Int(zombie,"ID")+" screen="+point;
+            if(armorBroken)
+                VisualFrame("armor-break",id,0,id,at+" armor "+previous.Armor1+"/"+previous.Armor2+" -> "+state.Armor1+"/"+state.Armor2);
+            if(dies)
+                VisualFrame("zombie-dying",id,0,id,at+" dying="+state.Dying+" dead="+state.Dead);
+            if(elementChanged)
+                VisualFrame("element-change",id,0,id,at+" elements ["+previous.Elements+"] -> ["+state.Elements+"]");
+            if(hit)
+                VisualFrame("zombie-hit",id,0,id,at+" HP "+previous.Health+" -> "+state.Health+
+                    " armor "+previous.Armor1+"/"+previous.Armor2+" -> "+state.Armor1+"/"+state.Armor2);
+        }
+    }
     static string Hierarchy(Transform t) {var parts=new List<string>();while(t!=null){parts.Add(t.name);t=t.parent;}parts.Reverse();return String.Join("/",parts);}
     static string BankAnimatorHide() {var animator=Read(Read(Find("Board"),"banks"),"animator");if(!Live(animator))return "null";var method=animator.GetType().GetMethod("GetBool",new[]{typeof(string)});return method==null?"UNSUPPORTED_GETBOOL":S(method.Invoke(animator,new object[]{"hide"}));}
     static DeviceRow DeviceSnapshot(MonoBehaviour d,string route) {
@@ -171,6 +267,7 @@ public static class GodsPVZGameplayAuditR28
         var b=Find("Board");if(b==null||Instance(b)==restartedBoard)return;if(Time.unscaledTime-lastBattleState>=2){ObserveBattleState(b);lastBattleState=Time.unscaledTime;}if(!Bool(b,"gameStart"))return;
         if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));}
         report.observed_game_seconds=Time.time-report.board_start_time;
+        if(DesktopBattle)ObserveBattleVisuals(b);
         if(Time.unscaledTime-lastScreen>=15){Screenshot("combat");lastScreen=Time.unscaledTime;}
         ObserveDevices();if(Time.unscaledTime-lastSample<(DesktopBattle?0.5f:0.2f))return;lastSample=Time.unscaledTime;var sampleBatch=new System.Text.StringBuilder();
         foreach(string kind in new[]{"Zombie","Plant","Projectile"})foreach(var c in SceneUnits(kind)){
@@ -188,7 +285,17 @@ public static class GodsPVZGameplayAuditR28
                 if(FollowupPlay&&row.target_zombie!=0)report.plant_aiming_seen=true;
             }
             var origin=Read(c,"origin_Plant")as Component;
-            if(kind=="Projectile"&&row.active&&origin!=null&&origin.gameObject.activeInHierarchy&&Bool(origin,"isOnField")){var d=Read(c,"damage");int damageSource=Instance(Read(d,"sourcePlant"));if(projectileSources.Add(row.instance)){report.projectiles_with_live_plant_source++;Event("PLANT_SOURCED_PROJECTILE_OBSERVED",row.instance,row.source_plant,0,"damage.sourcePlant="+damageSource+" origin_Plant="+row.source_plant+" projectileID="+row.ID+" damagePoint="+F(d,"damagePoint"));}}
+            if(kind=="Projectile"&&row.active&&origin!=null&&origin.gameObject.activeInHierarchy&&
+                Bool(origin,"isOnField")&&projectileSources.Add(row.instance)) {
+                var d=Read(c,"damage");
+                int damageSource=Instance(Read(d,"sourcePlant"));
+                report.projectiles_with_live_plant_source++;
+                string detail="damage.sourcePlant="+damageSource+" origin_Plant="+row.source_plant+
+                    " projectileID="+row.ID+" damagePoint="+F(d,"damagePoint");
+                Event("PLANT_SOURCED_PROJECTILE_OBSERVED",row.instance,row.source_plant,0,detail);
+                if(FollowupPlay&&Int(origin,"ID")==4&&ScreenPoint(pos,out var shotPoint))
+                    VisualFrame("potatomortar-shot",row.instance,row.source_plant,0,detail+" screen="+shotPoint);
+            }
             UnitRow old;if(lastUnits.TryGetValue(row.instance,out old)){
                 if(FollowupPlay&&kind=="Zombie"&&row.active&&old.active&&row.dead=="False"&&
                     row.on_field=="True"&&!String.Equals(row.logical_x,old.logical_x,StringComparison.Ordinal))
@@ -418,16 +525,26 @@ public static class GodsPVZGameplayAuditR28
             if(remaining<layersBeforeShot) {
                 report.skill_shots++;
                 Event("SKILL_CHARGE_SPENT_AFTER_MOUSE_SHOT",Instance(aimedPlant),0,aimedZombie,"layers "+layersBeforeShot+" -> "+remaining);
+                VisualFrame("skill-spent",aimedZombie,Instance(aimedPlant),aimedZombie,"layers "+layersBeforeShot+" -> "+remaining);
             }
             aimedPlant=null;
+            skillAimMoveRequested=false;
         }
         if(skillOwner!=null) {
             var target=SkillTarget(skillOwner,out var aimPoint);
             if(target==null)return false;
-            Request(aimPoint,"aim the charged plant skill at zombie "+Instance(target)+" row "+Int(target,"gridY"));
+            if(VisualCount("skill-aim")<2) {
+                if(FollowupPlay&&!skillAimMoveRequested) {
+                    Request(aimPoint,"move the visible skill reticle onto zombie "+Instance(target),click:false);
+                    skillAimMoveRequested=true;
+                    return true;
+                }
+                VisualFrame("skill-aim",Instance(target),Instance(skillOwner),Instance(target),"mouse="+Input.mousePosition+" target="+aimPoint);
+            }
             aimedPlant=skillOwner;
             aimedZombie=Instance(target);
             layersBeforeShot=Int(Read(skillOwner,"skill"),"chargedLayer");
+            Request(aimPoint,"aim the charged plant skill at zombie "+aimedZombie+" row "+Int(target,"gridY"));
             return true;
         }
         if(CompletePlantHand(mouse)) {
@@ -497,6 +614,8 @@ public static class GodsPVZGameplayAuditR28
         report.plant_count_increased_after_input=false;
         plantsBeforePlacement=0;
         aimedPlant=null;
+        skillAimMoveRequested=false;
+        skillCaptureFrame=-1;
         previousSkillButtonPoint=null;
         tutorialPlantOpened=false;
         Request(UiPoint(retry),"click the original Restart button after loss");
@@ -607,7 +726,7 @@ public static class GodsPVZGameplayAuditR28
                         RequireObserved("adventure_entry_matches_reloaded_progress",Int(followup,"level")==report.save_level_after,"board="+F(followup,"level")+" saved="+report.save_level_after);
                     bool bothPlanted=report.chosen_plant_ids.Count==2&&report.chosen_plant_ids.All(id=>report.planted_plant_ids.Contains(id));
                     bool combat=report.advancing_zombie_seen&&report.plant_aiming_seen&&report.health_decrease_events>0;
-                    if(bothPlanted&&combat&&report.observed_game_seconds>=35f&&Int(Find("MouseManager"),"handItemType")==0&&!Bool(followup,"onDetailPage")) {
+                    if(bothPlanted&&combat&&report.observed_game_seconds>=50f&&Int(Find("MouseManager"),"handItemType")==0&&!Bool(followup,"onDetailPage")) {
                         CheckNow("followup_natural_combat_observed",true,"plants="+String.Join(",",report.planted_plant_ids)+" zombie types="+String.Join(",",report.active_zombie_types_observed));
                         Screenshot("followup-combat");
                         Click("ButtonDown_Menu","Board","pause the newly unlocked level");next=30;break;
