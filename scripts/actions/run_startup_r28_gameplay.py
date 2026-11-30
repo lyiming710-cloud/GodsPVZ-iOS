@@ -57,6 +57,7 @@ def main():
     start = time.monotonic()
     last_desktop = -100.0
     manager = None
+    x_button = 1
     try:
         # Provide actual desktop services for the non-batch Editor. The earlier
         # bare-Xvfb attempt never reached executeMethod and is retained as FAIL.
@@ -107,7 +108,8 @@ def main():
                 # motion event in that case hangs; Unity observes the input below.
                 xdo('mousemove', request['x'], request['y'])
                 if request['kind'] == 'click':
-                    xdo('mousedown', 1)
+                    x_button = {0: 1, 1: 3}[request['mouse_button']]
+                    xdo('mousedown', x_button)
                     atomic_json(output / 'INPUT-ACK.json', dict(
                         sequence=last_sequence, phase='pressed', exit_code=0,
                         detail='XTest mouse button held until actual Unity observes two frames'))
@@ -115,7 +117,7 @@ def main():
                     held = time.monotonic()
                     while not release.exists() and process.poll() is None and time.monotonic() - held < 6:
                         time.sleep(.05)
-                    xdo('mouseup', 1)
+                    xdo('mouseup', x_button)
                     detail = 'UNITY_OBSERVED_RELEASE' if release.exists() else 'HOST_SIX_SECOND_SAFETY_RELEASE_NOT_INPUT_ACCEPTANCE'
                 else:
                     time.sleep(.6)  # Give the actual Editor player loop time to observe the move.
@@ -143,7 +145,7 @@ def main():
     finally:
         # Release even if a game error interrupts the input handshake.
         try:
-            xdo('mouseup', 1)
+            xdo('mouseup', x_button)
         except Exception as release_error:
             logs.append(dict(cleanup_error=repr(release_error)))
         if manager is not None:

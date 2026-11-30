@@ -18,9 +18,9 @@ public static class GodsPVZGameplayAuditR28
     const BindingFlags BF=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
     [Serializable] public class Check { public string name,detail;public bool pass; }
     [Serializable] public class ActionRow { public int stage,frame;public string utc,action,scene,detail; }
-    [Serializable] public class InputRequest { public int sequence,x,y,frame;public float expected_screen_x,expected_screen_y;public string kind,context,utc; }
+    [Serializable] public class InputRequest { public int sequence,x,y,frame,mouse_button;public float expected_screen_x,expected_screen_y;public string kind,context,utc; }
     [Serializable] public class InputAck { public int sequence,exit_code;public string phase,detail; }
-    [Serializable] public class InputObservation { public int sequence,pressed_frame,completed_frame;public string context,kind;public bool button_seen,coordinate_match;public float wanted_x,wanted_y,observed_x,observed_y; }
+    [Serializable] public class InputObservation { public int sequence,pressed_frame,completed_frame,mouse_button;public string context,kind;public bool button_seen,coordinate_match;public float wanted_x,wanted_y,observed_x,observed_y; }
     [Serializable] public class PathNodeRow {public int grid_x,grid_y;public string x,y,z,waiting,arrived,is_end,original;}
     [Serializable] public class UnitRow { public string kind,utc,time,x,y,z,health,armor1,armor2,attack_countdown,attack_effect_countdown,hit_count,logical_x,logical_y,logical_z;public int frame,instance,ID,grid_x,grid_y,source_plant,target_zombie,path_count,path_grid_x,path_grid_y;public string path_x,path_y,path_waiting,waiting,stance,dead,on_field,wave,camp;public bool active,enabled,path_nodes_truncated;public List<PathNodeRow> path_nodes=new List<PathNodeRow>(); }
     [Serializable] public class DeviceRow {public string utc,route,name,hierarchy,animation_group,hp_ui,ice_ui,health,broken_level;public int frame,instance,ID,animation_sprite_count;public bool active,enabled;public List<string> animation_sprites=new List<string>(),actual_renderers=new List<string>();}
@@ -40,6 +40,8 @@ public static class GodsPVZGameplayAuditR28
         public int save_level_before=-1, save_level_after=-1, disk_save_level=-1, skill_shots, sun_pickup_clicks, battle_attempts=1;
         public string player_name;
         public bool settlement_observed, saved_progress_reloaded;
+        public bool battle_cleared, level_award_observed;
+        public int level_award_clicks;
         public float coordinate_correction_x,coordinate_correction_y,board_start_time=-1,observed_game_seconds;
         public List<Check> checks=new List<Check>();public List<ActionRow> actions=new List<ActionRow>();public List<InputObservation> input_observations=new List<InputObservation>();public List<ErrorRow> runtime_errors=new List<ErrorRow>();public List<string> limits=new List<string>();public List<int> zombie_types_observed=new List<int>(),active_zombie_types_observed=new List<int>(),zombie_instances_observed=new List<int>(),plant_instances_observed=new List<int>();
     }
@@ -58,6 +60,7 @@ public static class GodsPVZGameplayAuditR28
     static int restartedBoard;
     static Vector2? previousSkillButtonPoint;
     static bool tutorialPlantOpened;
+    static float battleClearedAt;
     static Type TypeNamed(string name) {return AppDomain.CurrentDomain.GetAssemblies().Select(a=>a.GetType(name,false)).FirstOrDefault(t=>t!=null);}
     static object Read(object o,string name) {if(o==null)return null;var f=o.GetType().GetField(name,BF);return f==null?null:f.GetValue(o);}
     static bool Bool(object o,string name) {return System.Object.Equals(Read(o,name),true);}
@@ -96,20 +99,21 @@ public static class GodsPVZGameplayAuditR28
         }
         return null;
     }
-    static void Request(Vector2 screen,string context,bool click=true) {
+    static void Request(Vector2 screen,string context,bool click=true,int mouseButton=0) {
         if(pending!=null)throw new InvalidOperationException("Input already pending");Vector2 desktop=Desktop(screen);if(screen.x<0||screen.y<0||screen.x>=Screen.width||screen.y>=Screen.height)throw new InvalidOperationException("Target outside rendered GameView: "+screen);
-        pending=new InputRequest{sequence=++report.last_input_sequence,x=Mathf.RoundToInt(desktop.x),y=Mathf.RoundToInt(desktop.y),expected_screen_x=screen.x,expected_screen_y=screen.y,context=context,kind=click?"click":"move",frame=Time.frameCount,utc=DateTime.UtcNow.ToString("o")};
-        pendingObservation=new InputObservation{sequence=pending.sequence,context=context,kind=pending.kind,wanted_x=screen.x,wanted_y=screen.y};pressedFrame=-1;File.WriteAllText(Path.Combine(Folder,"INPUT-REQUEST.json"),JsonUtility.ToJson(pending,true));Save();
+        pending=new InputRequest{sequence=++report.last_input_sequence,x=Mathf.RoundToInt(desktop.x),y=Mathf.RoundToInt(desktop.y),expected_screen_x=screen.x,expected_screen_y=screen.y,context=context,kind=click?"click":"move",mouse_button=mouseButton,frame=Time.frameCount,utc=DateTime.UtcNow.ToString("o")};
+        pendingObservation=new InputObservation{sequence=pending.sequence,context=context,kind=pending.kind,mouse_button=mouseButton,wanted_x=screen.x,wanted_y=screen.y};pressedFrame=-1;File.WriteAllText(Path.Combine(Folder,"INPUT-REQUEST.json"),JsonUtility.ToJson(pending,true));Save();
     }
     static bool InputPending() {
         if(pending==null)return false;string ackPath=Path.Combine(Folder,"INPUT-ACK.json");InputAck ack=null;if(File.Exists(ackPath)){try{ack=JsonUtility.FromJson<InputAck>(File.ReadAllText(ackPath));}catch(IOException){return true;}catch(ArgumentException){return true;}}
         if(ack==null||ack.sequence!=pending.sequence)return true;
         Vector3 mouse=Input.mousePosition;pendingObservation.observed_x=mouse.x;pendingObservation.observed_y=mouse.y;pendingObservation.coordinate_match=Vector2.Distance(new Vector2(mouse.x,mouse.y),new Vector2(pending.expected_screen_x,pending.expected_screen_y))<=4;
-        if(Input.GetMouseButton(0)){pendingObservation.button_seen=true;if(pressedFrame<0)pressedFrame=Time.frameCount;pendingObservation.pressed_frame=pressedFrame;}
-        if(ack.phase=="pressed"&&pressedFrame>=0&&Time.frameCount>=pressedFrame+2)File.WriteAllText(Path.Combine(Folder,"INPUT-RELEASE-"+pending.sequence+".txt"),"actual Input.GetMouseButton(0) observed for at least two frames\n");
+        bool buttonDown=Input.GetMouseButton(pending.mouse_button);
+        if(buttonDown){pendingObservation.button_seen=true;if(pressedFrame<0)pressedFrame=Time.frameCount;pendingObservation.pressed_frame=pressedFrame;}
+        if(ack.phase=="pressed"&&pressedFrame>=0&&Time.frameCount>=pressedFrame+2)File.WriteAllText(Path.Combine(Folder,"INPUT-RELEASE-"+pending.sequence+".txt"),"Actual Unity mouse button observed for at least two frames\n");
         if(ack.phase!="complete")return true;
         // Wait for the real player loop to process release and its UI click.
-        if(pending.kind=="click"&&pressedFrame>=0&&(Time.frameCount<pressedFrame+4||Input.GetMouseButton(0)))return true;
+        if(pending.kind=="click"&&pressedFrame>=0&&(Time.frameCount<pressedFrame+4||buttonDown))return true;
         if(ack.exit_code!=0)throw new InvalidOperationException("OS input driver failed: "+ack.detail);
         pendingObservation.completed_frame=Time.frameCount;report.input_observations.Add(pendingObservation);
         if(pending.kind=="move"){
@@ -151,7 +155,7 @@ public static class GodsPVZGameplayAuditR28
     }
     static void Observe() {
         if(Time.frameCount==lastObservedFrame)return;lastObservedFrame=Time.frameCount;report.last_frame=Time.frameCount;report.observed_frames++;
-        var b=Find("Board");if(b==null)return;if(Time.unscaledTime-lastBattleState>=2){ObserveBattleState(b);lastBattleState=Time.unscaledTime;}if(!Bool(b,"gameStart"))return;
+        var b=Find("Board");if(b==null||Instance(b)==restartedBoard)return;if(Time.unscaledTime-lastBattleState>=2){ObserveBattleState(b);lastBattleState=Time.unscaledTime;}if(!Bool(b,"gameStart"))return;
         if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));}
         report.observed_game_seconds=Time.time-report.board_start_time;
         if(Time.unscaledTime-lastScreen>=15){Screenshot("combat");lastScreen=Time.unscaledTime;}
@@ -298,6 +302,30 @@ public static class GodsPVZGameplayAuditR28
         var saves=(IList)Read(bundle,"saveList");
         return Int(saves.Cast<object>().Single(save=>F(save,"playerName")==player),"adventureLevel");
     }
+    static bool CollectLevelAward(MonoBehaviour board) {
+        if(!report.battle_cleared) {
+            report.battle_cleared=true;
+            battleClearedAt=Time.time;
+            Screenshot("battle-cleared");
+        }
+        var award=All("Project").FirstOrDefault(p=>Int(p,"ID")==4);
+        if(award!=null&&!report.level_award_observed) {
+            report.level_award_observed=true;
+            Event("ORIGINAL_LEVEL_AWARD_OBSERVED",Instance(award),0,0,
+                "moneybag tracks="+F(award,"movementTracks")+" position="+award.transform.position);
+        }
+        if(Time.time-battleClearedAt>30f)
+            throw new InvalidOperationException("Battle ended without starting victory after 30 game seconds: moneybag="+
+                Instance(award)+" tracks="+F(award,"movementTracks")+" clicks="+report.level_award_clicks);
+        if(Int(Find("MouseManager"),"handItemType")!=0||Bool(board,"onDetailPage")) {
+            Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"right-click to dismiss the active board tool",mouseButton:1);
+            return true;
+        }
+        if(award==null||Int(award,"movementTracks")!=5)return false;
+        if(!RequestWorld(award.transform.position,"collect the original level-clear moneybag"))return false;
+        report.level_award_clicks++;
+        return true;
+    }
     static bool PlayBattleTurn(MonoBehaviour board) {
         if(board==null)return false;
         if(report.level<0&&Int(board,"level")==1) {
@@ -323,6 +351,7 @@ public static class GodsPVZGameplayAuditR28
         }
         if(HandleNormalModal())return true;
         if(!Bool(board,"gameStart")||Bool(board,"gamePause"))return false;
+        if(Bool(board,"isFinished"))return CollectLevelAward(board);
 
         var mouse=Find("MouseManager");
         var skillOwner=Read(mouse,"skillOnHandOwnerPlant")as Component;
