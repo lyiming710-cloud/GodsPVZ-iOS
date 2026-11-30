@@ -27,6 +27,7 @@ public static class GodsPVZGameplayAuditR28
     [Serializable] public class DeviceRow {public string utc,route,name,hierarchy,animation_group,hp_ui,ice_ui,health,broken_level;public int frame,instance,ID,animation_sprite_count;public bool active,enabled;public List<string> animation_sprites=new List<string>(),actual_renderers=new List<string>();}
     [Serializable] public class EventRow { public string utc,kind,detail;public int frame,unit,source_plant,target; }
     [Serializable] public class ErrorRow { public string message,stack;public int count; }
+    [Serializable] public class PortraitRow { public int plant_id;public string plant,sprite,asset;public bool matches_registry; }
     [Serializable] public class BankRow {public int frame,instance,plant_id;public string utc,state,on_bank,sun_price,cd_time,al_time,path,world,local,scale,background,canvas,point,visibility,hierarchy,animator_hide;}
     [Serializable] public class BattleStateRow {
         public string utc,time,game_start_countdown,game_pause,is_finished,is_won,is_failed,time_scale,card_bank_hidden,enemy_next_wave,enemy_next_flag,enemy_first_wave,enemy_finished;
@@ -44,6 +45,7 @@ public static class GodsPVZGameplayAuditR28
         public bool battle_cleared, level_award_observed, level_award_landed;
         public int level_award_clicks;
         public List<int> chosen_plant_ids=new List<int>(), planted_plant_ids=new List<int>();
+        public List<PortraitRow> card_portrait_fixture=new List<PortraitRow>(),battle_card_portraits=new List<PortraitRow>();
         public bool advancing_zombie_seen, plant_aiming_seen;
         public float coordinate_correction_x,coordinate_correction_y,board_start_time=-1,observed_game_seconds;
         public List<Check> checks=new List<Check>();public List<ActionRow> actions=new List<ActionRow>();public List<InputObservation> input_observations=new List<InputObservation>();public List<ErrorRow> runtime_errors=new List<ErrorRow>();public List<string> limits=new List<string>();public List<int> zombie_types_observed=new List<int>(),active_zombie_types_observed=new List<int>(),zombie_instances_observed=new List<int>(),plant_instances_observed=new List<int>();
@@ -71,7 +73,7 @@ public static class GodsPVZGameplayAuditR28
     static int restartedBoard;
     static Vector2? previousSkillButtonPoint;
     static bool tutorialPlantOpened;
-    static float battleClearedAt, victoryAt;
+    static float battleClearedAt, victoryAt, returnRequestedAt;
     static Type TypeNamed(string name) {return AppDomain.CurrentDomain.GetAssemblies().Select(a=>a.GetType(name,false)).FirstOrDefault(t=>t!=null);}
     static object Read(object o,string name) {if(o==null)return null;var f=o.GetType().GetField(name,BF);return f==null?null:f.GetValue(o);}
     static bool Bool(object o,string name) {return System.Object.Equals(Read(o,name),true);}
@@ -264,7 +266,18 @@ public static class GodsPVZGameplayAuditR28
     }
     static void Observe() {
         if(Time.frameCount==lastObservedFrame)return;lastObservedFrame=Time.frameCount;report.last_frame=Time.frameCount;report.observed_frames++;
-        var b=Find("Board");if(b==null||Instance(b)==restartedBoard)return;if(Time.unscaledTime-lastBattleState>=2){ObserveBattleState(b);lastBattleState=Time.unscaledTime;}if(!Bool(b,"gameStart"))return;
+        var b=Find("Board");if(b==null||Instance(b)==restartedBoard)return;if(Time.unscaledTime-lastBattleState>=2){ObserveBattleState(b);lastBattleState=Time.unscaledTime;}
+        if(DesktopBattle&&report.battle_card_portraits.Count==0) {
+            var cards=All("Card").Where(c=>Bool(c,"isOnBank")&&Int(c,"cardPlantType")>=0).ToArray();
+            if(cards.Length>0) {
+                var portraits=PlantPortraits();
+                report.battle_card_portraits.AddRange(cards.Select(c=>ReadPortrait(c,portraits)));
+                CheckNow("battle_bank_uses_original_plant_portraits",report.battle_card_portraits.All(p=>p.matches_registry),
+                    String.Join(", ",report.battle_card_portraits.Select(p=>p.plant+"="+p.sprite)));
+                Screenshot("battle-bank-portraits");
+            }
+        }
+        if(!Bool(b,"gameStart"))return;
         if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));}
         report.observed_game_seconds=Time.time-report.board_start_time;
         if(DesktopBattle)ObserveBattleVisuals(b);
@@ -399,6 +412,37 @@ public static class GodsPVZGameplayAuditR28
         var go=value as GameObject;
         if(value is Component component)go=component.gameObject;
         return go!=null&&go.activeInHierarchy;
+    }
+    static IList PlantPortraits() =>
+        (IList)TypeNamed("ResourceManager").GetField("card_Choose_PlantPortraits",BF).GetValue(null);
+    static PortraitRow ReadPortrait(Component card,IList portraits) {
+        int id=Int(Read(card,"plantData"),"plantID");
+        object image=Read(card,"cardFace");
+        var sprite=image?.GetType().GetProperty("sprite")?.GetValue(image,null)as Sprite;
+        return new PortraitRow{
+            plant_id=id,plant=F(card,"cardPlantType"),sprite=sprite==null?"":sprite.name,
+            asset=sprite==null?"":AssetDatabase.GetAssetPath(sprite),
+            matches_registry=sprite!=null&&id>=0&&id<portraits.Count&&sprite==(portraits[id]as Sprite)
+        };
+    }
+    static void VerifyCardPortraits() {
+        var manager=TypeNamed("ResourceManager");
+        var prefab=(Component)manager.GetField("prefab_Card",BF).GetValue(null);
+        var templates=(IList)Read(Read(Read(Lawn(),"savesManager"),"plantsInitialValue"),"plantsInitialValue");
+        var portraits=PlantPortraits();
+        var root=new GameObject("R28 portrait-only verification");
+        root.SetActive(false);
+        try {
+            // These are the nine IDs with original PC portrait resources.
+            foreach(int id in new[]{0,1,2,3,4,5,6,7,49}) {
+                var card=UnityEngine.Object.Instantiate(prefab,root.transform,false);
+                Call(card,"Initialize_PlantSave",templates[id]);
+                report.card_portrait_fixture.Add(ReadPortrait(card,portraits));
+            }
+        }finally{UnityEngine.Object.Destroy(root);}
+        bool match=report.card_portrait_fixture.Count==9&&report.card_portrait_fixture.All(p=>p.matches_registry);
+        CheckNow("original_battle_card_portraits",match,"Original PlantSave templates and Card prefab; " +
+            String.Join(", ",report.card_portrait_fixture.Select(p=>p.plant+"="+p.sprite)));
     }
     static object CurrentSave() => Read(Read(Lawn(),"savesManager"),"playerSave");
     static bool ScreenPoint(Vector3 world,out Vector2 point) {
@@ -695,7 +739,11 @@ public static class GodsPVZGameplayAuditR28
                 int windows=ObservedCount(Read(Find("Almanac_ZombieHome"),"zombieWindowList"));
                 RequireObserved("zombie_almanac_populated_from_mouse",windows>0,"windows="+windows);
                 Screenshot("zombie-almanac");Click("ReturnHome","AlmanacUIController","return from zombie almanac");break;
-            case 27:action="Return to MainMenu with the almanac button";Click("ReturnMain","AlmanacUIController","leave almanac");break;
+            case 27:
+                action="Return to MainMenu with the almanac button";
+                Click("ReturnMain","AlmanacUIController","leave almanac");
+                if(DesktopPlay)next=36;
+                break;
             case 28:action="Click Adventure on MainMenu";Click("AdventureButtonOnClick","MainUIController","open adventure menu");break;
             case 29:action="Click the normal Adventure entry button";Click("Enter_Adventure","AdventureScreen","enter current unlocked adventure level");next=2;break;
             case 30:
@@ -707,10 +755,16 @@ public static class GodsPVZGameplayAuditR28
                 RequireObserved("board_resumed_from_mouse",!Bool(Find("Board"),"gamePause"),"board pause cleared");
                 Click("ButtonDown_Menu","Board","reopen the board menu");break;
             case 32:action="Click Return to MainMenu on the board menu";Click("ReturnMain","Board","request return to main menu");break;
-            case 33:action="Click Yes on the actual return confirmation";Click("Yes","Window_Q","confirm return to main menu");break;
+            case 33:
+                action="Click Yes on the actual return confirmation";
+                Click("Yes","Window_Q","confirm return to main menu");
+                returnRequestedAt=Time.unscaledTime;
+                break;
             case 34:
                 action="Observe the restored main menu";
-                RequireObserved("returned_to_main_menu_from_mouse",UnityEngine.SceneManagement.SceneManager.GetActiveScene().name=="MainMenu"&&Find("MainUIController")!=null,"main menu scene and controller");
+                bool menuReady=UnityEngine.SceneManagement.SceneManager.GetActiveScene().name=="MainMenu"&&Find("MainUIController")!=null;
+                if(!menuReady&&Time.unscaledTime-returnRequestedAt<12f){next=34;break;}
+                RequireObserved("returned_to_main_menu_from_mouse",menuReady,"main menu scene and controller");
                 Screenshot("mainmenu-returned");
                 bool passed=report.checks.All(c=>c.pass)&&report.runtime_errors.Count==0;
                 Finish(passed,passed?(FollowupPlay?"DESKTOP_FOLLOWUP_PLAY_PASS":"DESKTOP_UI_ROUND_TRIP_PASS"):"DESKTOP_UI_ROUND_TRIP_ERRORS_RETAINED");return;
@@ -718,6 +772,23 @@ public static class GodsPVZGameplayAuditR28
                 action="Return from the plant list to its parent almanac menu";
                 RequireObserved("plant_almanac_list_restored_from_mouse",!Visible(Find("Almanac_PlantDetail"))&&All("Card_Choose").Any(c=>Read(c,"almanacUIController")!=null),"closed plant detail and restored cards");
                 Click("ReturnHome","AlmanacUIController","return from plant list to almanac home");next=25;break;
+            case 36:
+                action="Open Options via normal mouse input and check original card portraits";
+                VerifyCardPortraits();
+                Click("UnfoldOptionsMenu","MainUIController","open original settings");
+                break;
+            case 37:
+                action="Observe the visible settings and close the panel";
+                var options=Find("OptionsMenu_UIController");
+                var optionPart=(GameObject)Read(options,"optionPart");
+                var toggles=optionPart.transform.Find("Toggles");
+                CheckNow("settings_show_fullscreen_and_auto_time_slow",
+                    toggles.Find("F").gameObject.activeInHierarchy&&toggles.Find("G").gameObject.activeInHierarchy&&
+                    !toggles.Find("H").gameObject.activeInHierarchy,"Fullscreen, automatic time slow and hidden unlabeled duplicate");
+                Screenshot("settings");
+                Click("FoldOptionsMenu","MainUIController","close original settings");
+                next=28;
+                break;
             case 40:
                 if(FollowupPlay) {
                     action="Play the newly unlocked level and return using the in-game menu";
