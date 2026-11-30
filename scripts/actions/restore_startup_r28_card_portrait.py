@@ -40,13 +40,13 @@ def restore_card_portrait(parent: bytes) -> bytes:
     header = bytearray(parent[OLD_BODY_OFFSET:OLD_BODY_OFFSET + BODY_HEADER_SIZE])
     code_start = OLD_BODY_OFFSET + BODY_HEADER_SIZE
     code_size = struct.unpack_from("<I", header, 4)[0]
-    code = bytearray(parent[code_start:code_start + code_size])
+    code = parent[code_start:code_start + code_size]
     if code[:6] != bytes.fromhex("03 39 3d 00 00 00") or code[-1] != 0x2A:
         raise ValueError("Unexpected Initialize_PlantSave control flow")
 
-    # Retarget its existing null-save branch to the extended body's final ret.
-    code[-1:] = SET_PORTRAIT + bytes([0x2A])
-    struct.pack_into("<i", code, 2, len(code) - 1 - 6)
+    # Original PC enters the null-reference path for a missing PlantSave.
+    # Dereference the save in the original field store, without the early return.
+    code = code[6:-1] + SET_PORTRAIT + bytes([0x2A])
     struct.pack_into("<I", header, 4, len(code))
     body = header + code
 

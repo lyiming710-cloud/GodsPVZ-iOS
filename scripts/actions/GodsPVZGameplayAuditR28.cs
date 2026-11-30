@@ -782,9 +782,9 @@ public static class GodsPVZGameplayAuditR28
                 var options=Find("OptionsMenu_UIController");
                 var optionPart=(GameObject)Read(options,"optionPart");
                 var toggles=optionPart.transform.Find("Toggles");
-                CheckNow("settings_show_fullscreen_and_auto_time_slow",
+                CheckNow("original_settings_panel_visible",
                     toggles.Find("F").gameObject.activeInHierarchy&&toggles.Find("G").gameObject.activeInHierarchy&&
-                    !toggles.Find("H").gameObject.activeInHierarchy,"Fullscreen, automatic time slow and hidden unlabeled duplicate");
+                    toggles.Find("H").gameObject.activeInHierarchy,"Fullscreen, automatic time slow and original unlabeled toggle");
                 Screenshot("settings");
                 Click("FoldOptionsMenu","MainUIController","close original settings");
                 next=28;
