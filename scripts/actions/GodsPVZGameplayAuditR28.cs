@@ -54,7 +54,8 @@ public static class GodsPVZGameplayAuditR28
     static bool DesktopUi => Route=="desktop_ui" || DesktopPlay || ReloadSave;
     static int WallLimit => DesktopPlay ? 1100 : 420;
     static Component aimedPlant;
-    static int layersBeforeShot;
+    static int layersBeforeShot, aimedZombie;
+    static Vector2? previousSkillButtonPoint;
     static bool tutorialPlantOpened;
     static Type TypeNamed(string name) {return AppDomain.CurrentDomain.GetAssemblies().Select(a=>a.GetType(name,false)).FirstOrDefault(t=>t!=null);}
     static object Read(object o,string name) {if(o==null)return null;var f=o.GetType().GetField(name,BF);return f==null?null:f.GetValue(o);}
@@ -251,11 +252,39 @@ public static class GodsPVZGameplayAuditR28
         return go!=null&&go.activeInHierarchy;
     }
     static object CurrentSave() => Read(Read(Lawn(),"savesManager"),"playerSave");
+    static bool ScreenPoint(Vector3 world,out Vector2 point) {
+        Vector3 projected=Camera.main.WorldToScreenPoint(world);
+        point=new Vector2(projected.x,projected.y);
+        return projected.z>0&&point.x>=0&&point.x<Screen.width&&point.y>=0&&point.y<Screen.height;
+    }
     static bool RequestWorld(Vector3 world,string context) {
-        Vector3 point=Camera.main.WorldToScreenPoint(world);
-        if(point.z<=0||point.x<0||point.x>=Screen.width||point.y<0||point.y>=Screen.height)return false;
-        Request(new Vector2(point.x,point.y),context);
+        if(!ScreenPoint(world,out var point))return false;
+        Request(point,context);
         return true;
+    }
+    static MonoBehaviour SkillTarget(Component plant,out Vector2 point) {
+        point=Vector2.zero;
+        int plantRow=Int(plant,"GridY");
+        var skill=Read(plant,"skill");
+        bool fullCharge=Int(skill,"chargedLayer")>=Int(skill,"maxChargedLayer");
+        float priority=float.PositiveInfinity;
+        MonoBehaviour target=null;
+        foreach(var zombie in All("Zombie")) {
+            if(!Bool(zombie,"isOnBoard")||Bool(zombie,"isDying")||Bool(zombie,"isDied"))continue;
+            var center=zombie.transform.position;
+            center.x=Convert.ToSingle(Read(zombie,"fX"));
+            center.y=Convert.ToSingle(Read(zombie,"fY"))+Convert.ToSingle(Read(zombie,"fH"))*.25f;
+            if(!ScreenPoint(center,out var position))continue;
+            bool covered=Int(zombie,"gridY")==plantRow;
+            bool nearHouse=position.x<Screen.width*.2f;
+            if(covered&&!nearHouse&&!fullCharge)continue;
+            float score=position.x+(covered&&!nearHouse?Screen.width:0);
+            if(score>=priority)continue;
+            target=zombie;
+            point=position;
+            priority=score;
+        }
+        return target;
     }
     static int DiskSaveLevel(string player) {
         var file=Path.Combine(Application.persistentDataPath,"PlayerSaves.json");
@@ -295,19 +324,16 @@ public static class GodsPVZGameplayAuditR28
             int remaining=Int(Read(aimedPlant,"skill"),"chargedLayer");
             if(remaining<layersBeforeShot) {
                 report.skill_shots++;
-                Event("SKILL_CHARGE_SPENT_AFTER_MOUSE_SHOT",Instance(aimedPlant),0,0,"layers "+layersBeforeShot+" -> "+remaining);
+                Event("SKILL_CHARGE_SPENT_AFTER_MOUSE_SHOT",Instance(aimedPlant),0,aimedZombie,"layers "+layersBeforeShot+" -> "+remaining);
             }
             aimedPlant=null;
         }
         if(skillOwner!=null) {
-            var target=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDied"))
-                .OrderBy(z=>z.transform.position.x).FirstOrDefault();
+            var target=SkillTarget(skillOwner,out var aimPoint);
             if(target==null)return false;
-            var center=target.transform.position;
-            center.x=Convert.ToSingle(Read(target,"fX"));
-            center.y=Convert.ToSingle(Read(target,"fY"))+Convert.ToSingle(Read(target,"fH"))*.25f;
-            if(!RequestWorld(center,"aim the charged plant skill at zombie "+Instance(target)))return false;
+            Request(aimPoint,"aim the charged plant skill at zombie "+Instance(target)+" row "+Int(target,"gridY"));
             aimedPlant=skillOwner;
+            aimedZombie=Instance(target);
             layersBeforeShot=Int(Read(skillOwner,"skill"),"chargedLayer");
             return true;
         }
@@ -322,17 +348,22 @@ public static class GodsPVZGameplayAuditR28
         if(Bool(board,"onDetailPage")) {
             var detail=Read(board,"detailPage");
             var subject=Read(detail,"plant")as Component;
-            if(subject!=null&&Int(Read(subject,"skill"),"chargedLayer")>0&&All("Zombie").Any(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDied"))) {
+            if(subject!=null&&Int(Read(subject,"skill"),"chargedLayer")>0&&SkillTarget(subject,out _)!=null) {
                 var button=Callback("Trigger_PlantSkill","Plant_DetaiPage");
                 if(button!=null) {
-                    Request(UiPoint(button),"click the charged plant skill icon");
+                    var icon=UiPoint(button);
+                    bool settled=previousSkillButtonPoint.HasValue&&Vector2.Distance(previousSkillButtonPoint.Value,icon)<2f;
+                    previousSkillButtonPoint=icon;
+                    if(!settled)return false;
+                    Request(icon,"click the charged plant skill icon");
                     return true;
                 }
             }
             return subject!=null&&RequestWorld(subject.transform.position,"close the battle plant detail");
         }
-        var charged=plants.FirstOrDefault(p=>Int(Read(p,"skill"),"chargedLayer")>0&&!Bool(p,"skillOngoing"));
-        if(plants.Length>0&&(!tutorialPlantOpened||charged!=null&&All("Zombie").Any(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDied")))) {
+        previousSkillButtonPoint=null;
+        var charged=plants.FirstOrDefault(p=>Int(Read(p,"skill"),"chargedLayer")>0&&!Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
+        if(plants.Length>0&&(!tutorialPlantOpened||charged!=null)) {
             var plant=charged??plants[0];
             if(RequestWorld(plant.transform.position,"inspect the planted unit")) {
                 tutorialPlantOpened=true;
