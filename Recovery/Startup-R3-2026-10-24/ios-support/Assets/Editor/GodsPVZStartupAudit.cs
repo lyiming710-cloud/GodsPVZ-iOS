@@ -192,7 +192,7 @@ public static class GodsPVZStartupAudit
             PreserveFontAtlases(report);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
-            ReimportZombieAlmanacWindow();
+            ReimportGameplayPrefabs();
             CheckScene("Assets/Scenes/MainMenu.unity", "GameStart", runtime.GetType("GameStart", true), report);
             CheckScene("Assets/Scenes/Board.unity", "BoardStart", runtime.GetType("BoardStart", true), report);
             foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new [] { "Assets" }))
@@ -245,9 +245,11 @@ public static class GodsPVZStartupAudit
         if (!report.splash_unity_logo_canonical || !report.splash_game_logo_preserved) report.errors.Add("Splash logo identity/preservation failed");
     }
 
-    public static void ReimportZombieAlmanacWindow()
+    public static void ReimportGameplayPrefabs()
     {
-        // Resolve the original component references using the migrated script types.
+        // Reload the original wave timings and almanac references against the migrated script types.
+        AssetDatabase.ImportAsset("Assets/Resources/prefabs/managers/EnemyManager.prefab",
+            ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
         AssetDatabase.ImportAsset("Assets/Resources/prefabs/ui/smallobjects/ZombieWindow.prefab",
             ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
     }
