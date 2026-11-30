@@ -11,6 +11,7 @@ on:
           - desktop_ui
           - desktop_play
           - desktop_followup
+          - desktop_menu
           - diagnostic_ipa
         default: special_functions
       special_cases:
@@ -31,6 +32,7 @@ jobs:
       desktop_ui: ${{ inputs.task != 'special_functions' }}
       desktop_play: ${{ inputs.task == 'desktop_play' || inputs.task == 'desktop_followup' }}
       desktop_followup: ${{ inputs.task == 'desktop_followup' }}
+      desktop_menu: ${{ inputs.task == 'desktop_menu' }}
     secrets: inherit
   diagnostic_ipa:
     if: inputs.task == 'diagnostic_ipa'

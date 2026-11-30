@@ -11,7 +11,7 @@ using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 
-public static class GodsPVZGameplayAuditR28
+public static partial class GodsPVZGameplayAuditR28
 {
     const string Active="GodsPVZ.R28ComplexGameplay.Active", Stage="GodsPVZ.R28ComplexGameplay.Stage", Start="GodsPVZ.R28ComplexGameplay.Start", Next="GodsPVZ.R28ComplexGameplay.Next";
     static string Expected => Environment.GetEnvironmentVariable("GODSPVZ_GAMEPLAY_CANDIDATE_SHA256")??
@@ -19,7 +19,7 @@ public static class GodsPVZGameplayAuditR28
     const BindingFlags BF=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
     [Serializable] public class Check { public string name,detail;public bool pass; }
     [Serializable] public class ActionRow { public int stage,frame;public string utc,action,scene,detail; }
-    [Serializable] public class InputRequest { public int sequence,x,y,frame,mouse_button;public float expected_screen_x,expected_screen_y;public string kind,context,utc; }
+    [Serializable] public class InputRequest { public int sequence,x,y,frame,mouse_button,scroll;public float expected_screen_x,expected_screen_y;public string kind,context,utc,text; }
     [Serializable] public class InputAck { public int sequence,exit_code;public string phase,detail; }
     [Serializable] public class InputObservation { public int sequence,pressed_frame,completed_frame,mouse_button;public string context,kind;public bool button_seen,coordinate_match;public float wanted_x,wanted_y,observed_x,observed_y; }
     [Serializable] public class PathNodeRow {public int grid_x,grid_y;public string x,y,z,waiting,arrived,is_end,original;}
@@ -46,6 +46,7 @@ public static class GodsPVZGameplayAuditR28
         public int level_award_clicks;
         public List<int> chosen_plant_ids=new List<int>(), planted_plant_ids=new List<int>();
         public List<PortraitRow> card_portrait_fixture=new List<PortraitRow>(),battle_card_portraits=new List<PortraitRow>();
+        public List<MenuResult> menu_results=new List<MenuResult>();
         public bool advancing_zombie_seen, plant_aiming_seen;
         public float coordinate_correction_x,coordinate_correction_y,board_start_time=-1,observed_game_seconds;
         public List<Check> checks=new List<Check>();public List<ActionRow> actions=new List<ActionRow>();public List<InputObservation> input_observations=new List<InputObservation>();public List<ErrorRow> runtime_errors=new List<ErrorRow>();public List<string> limits=new List<string>();public List<int> zombie_types_observed=new List<int>(),active_zombie_types_observed=new List<int>(),zombie_instances_observed=new List<int>(),plant_instances_observed=new List<int>();
@@ -60,8 +61,8 @@ public static class GodsPVZGameplayAuditR28
     static bool FollowupPlay => Route=="desktop_followup";
     static bool DesktopBattle => DesktopPlay || FollowupPlay;
     static bool ReloadSave => Route=="desktop_reload_save" || FollowupPlay;
-    static bool DesktopUi => Route=="desktop_ui" || DesktopPlay || ReloadSave;
-    static int WallLimit => DesktopPlay ? 1100 : 420;
+    static bool DesktopUi => Route=="desktop_ui" || DesktopPlay || ReloadSave || DesktopMenu;
+    static int WallLimit => DesktopPlay || DesktopMenu ? 1100 : 420;
     static Component aimedPlant;
     static int layersBeforeShot, aimedZombie;
     static bool skillAimMoveRequested;
@@ -120,9 +121,10 @@ public static class GodsPVZGameplayAuditR28
         }
         return null;
     }
-    static void Request(Vector2 screen,string context,bool click=true,int mouseButton=0) {
+    static void Request(Vector2 screen,string context,bool click=true,int mouseButton=0,int scroll=0,string text=null) {
         if(pending!=null)throw new InvalidOperationException("Input already pending");Vector2 desktop=Desktop(screen);if(screen.x<0||screen.y<0||screen.x>=Screen.width||screen.y>=Screen.height)throw new InvalidOperationException("Target outside rendered GameView: "+screen);
-        pending=new InputRequest{sequence=++report.last_input_sequence,x=Mathf.RoundToInt(desktop.x),y=Mathf.RoundToInt(desktop.y),expected_screen_x=screen.x,expected_screen_y=screen.y,context=context,kind=click?"click":"move",mouse_button=mouseButton,frame=Time.frameCount,utc=DateTime.UtcNow.ToString("o")};
+        string kind=text!=null?"type":scroll!=0?"scroll":click?"click":"move";
+        pending=new InputRequest{sequence=++report.last_input_sequence,x=Mathf.RoundToInt(desktop.x),y=Mathf.RoundToInt(desktop.y),expected_screen_x=screen.x,expected_screen_y=screen.y,context=context,kind=kind,mouse_button=mouseButton,scroll=scroll,text=text,frame=Time.frameCount,utc=DateTime.UtcNow.ToString("o")};
         pendingObservation=new InputObservation{sequence=pending.sequence,context=context,kind=pending.kind,mouse_button=mouseButton,wanted_x=screen.x,wanted_y=screen.y};pressedFrame=-1;File.WriteAllText(Path.Combine(Folder,"INPUT-REQUEST.json"),JsonUtility.ToJson(pending,true));Save();
     }
     static bool InputPending() {
@@ -150,7 +152,7 @@ public static class GodsPVZGameplayAuditR28
         if(pending.kind=="move"){
             if(pendingObservation.coordinate_match){report.os_input_calibrated=true;CheckNow("actual_unity_input_mouse_coordinates_match_os_move",true,"wanted="+pending.expected_screen_x+","+pending.expected_screen_y+" actual="+mouse);}
             else{Rect target=(Rect)view.GetType().GetProperty("targetInView",BF).GetValue(view,null);report.coordinate_correction_x+=(pending.expected_screen_x-mouse.x)*target.width/Screen.width;report.coordinate_correction_y-=(pending.expected_screen_y-mouse.y)*target.height/Screen.height;}
-        }else CheckNow("os_click_observed_"+pending.sequence,pendingObservation.button_seen&&pendingObservation.coordinate_match,pending.context+" observed="+mouse+" button="+pendingObservation.button_seen);
+        }else if(pending.kind=="click")CheckNow("os_click_observed_"+pending.sequence,pendingObservation.button_seen&&pendingObservation.coordinate_match,pending.context+" observed="+mouse+" button="+pendingObservation.button_seen);
         pending=null;pendingObservation=null;return false;
     }
     static void Screenshot(string context) {string path=Path.Combine(Folder,"screens",Time.frameCount.ToString("D7")+"-"+context+".png");Directory.CreateDirectory(Path.GetDirectoryName(path));ScreenCapture.CaptureScreenshot(path);}
@@ -361,11 +363,13 @@ public static class GodsPVZGameplayAuditR28
         GodsPVZAttackTraceR28.Finish();report.collection_complete=complete;report.status=status;report.game_dll_changed=Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected;
         var b=Find("Board");report.whole_level_completed|=b!=null&&Bool(b,"isWon");
         if(!DesktopUi)report.limits.Add("Existing Adventure 19 entry bypasses menu/save unlock. Normal unlock navigation is not accepted by this test.");
-        report.limits.Add("Trajectory/attack observations are recorded samples, not a native behavioral equivalence proof. Preplaced devices can damage zombies.");
-        report.limits.Add("HP loss alone does not attribute damage to plants. Projectile creation and hit counters are separate observations; exact collision target may remain unproven.");
-        report.limits.Add("No iOS hardware, touch delivery, full-wave or whole-game acceptance is implied.");
-        report.limits.Add("Inactive scene objects are recorded at first sight or when their state changes. Active samples are spaced by "+(DesktopBattle?"0.5":"0.2")+" unscaled seconds.");
-        report.limits.Add("Normal warning OS clicks="+normalWarningClicks+"; visible Continue button OS clicks="+normalResumeClicks+". No direct pause/timeScale writes or fallback callback invocations.");
+        if(!DesktopMenu) {
+            report.limits.Add("Trajectory/attack observations are recorded samples, not a native behavioral equivalence proof. Preplaced devices can damage zombies.");
+            report.limits.Add("HP loss alone does not attribute damage to plants. Projectile creation and hit counters are separate observations; exact collision target may remain unproven.");
+            report.limits.Add("No iOS hardware, touch delivery, full-wave or whole-game acceptance is implied.");
+            report.limits.Add("Inactive scene objects are recorded at first sight or when their state changes. Active samples are spaced by "+(DesktopBattle?"0.5":"0.2")+" unscaled seconds.");
+            report.limits.Add("Normal warning OS clicks="+normalWarningClicks+"; visible Continue button OS clicks="+normalResumeClicks+". No direct pause/timeScale writes or fallback callback invocations.");
+        }
         Save();SessionState.SetBool(Active,false);EditorApplication.update-=Tick;Application.logMessageReceived-=Log;
         // CaptureScreenshot is written by a rendered frame, so allow the final
         // requested image to finish instead of exiting in the same callback.
@@ -378,10 +382,12 @@ public static class GodsPVZGameplayAuditR28
         if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Gameplay candidate hash mismatch");
         report=new Report{candidate_sha256=Expected,workflow_head=Environment.GetEnvironmentVariable("GITHUB_SHA")};Save();
         if(DesktopUi){
-            report.scope=DesktopPlay?"REAL_UNITY_ADVENTURE_PLAYTHROUGH_WITH_OS_MOUSE_INPUT":
+            report.scope=DesktopMenu?"REAL_UNITY_MAIN_MENU_WITH_DISPOSABLE_UNLOCKED_PROFILE_AND_XTEST":
+                DesktopPlay?"REAL_UNITY_ADVENTURE_PLAYTHROUGH_WITH_OS_MOUSE_INPUT":
                 FollowupPlay?"REAL_UNITY_RESTORED_PROFILE_NEXT_LEVEL_PLAY":
                 ReloadSave?"REAL_UNITY_RESTART_AND_SAVE_RELOAD":"REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
-            report.entry_route=ReloadSave?"Existing profile loaded by game startup":"Live main menu and Adventure screen buttons; fresh save via the game's save API";
+            report.entry_route=DesktopMenu?"Original main menu; disposable test profile with unlocked content and progression materials":
+                ReloadSave?"Existing profile loaded by game startup":"Live main menu and Adventure screen buttons; fresh save via the game's save API";
             report.level_name="";report.original_config_sha256="";report.level=-1;
             report.configured_zombie_types=report.configured_flags=report.configured_waves=report.configured_sun=-1;
             Save();
@@ -690,6 +696,7 @@ public static class GodsPVZGameplayAuditR28
         if(!SessionState.GetBool(Active,false)||report==null)return;
         if(DateTime.UtcNow.Ticks-Int64.Parse(SessionState.GetString(Start,"0"))>TimeSpan.FromSeconds(WallLimit).Ticks){Finish(false,"WALL_TIMEOUT_RETAINED");return;}
         if(!EditorApplication.isPlaying)return;
+        if(DesktopMenu){TickMenu();return;}
         try{GodsPVZAttackTraceR28.Capture();Observe();if(EditorApplication.timeSinceStartup-lastSave>5)Save();if(InputPending())return;var actualBoard=Find("Board");if(actualBoard!=null&&Bool(actualBoard,"isFailed")){HandleGameLoss(actualBoard);return;}}catch(Exception ex){Log("Gameplay observation/input error: "+ex.Message,ex.ToString(),LogType.Error);Finish(false,"PROBE_OR_INPUT_FAILED");return;}
         if(DateTime.UtcNow.Ticks<Int64.Parse(SessionState.GetString(Next,"0")))return;
         int stage=SessionState.GetInt(Stage,0),next=stage+1;string action="";

@@ -16,28 +16,48 @@ MAIN_MENU_SPRITES = {
     "WarehouseKey_0": ((0, 0, 178, 130), (0, 3.026751)),
 }
 
+# The nine original plant portrait sprites in resources.assets share a
+# 450x750 design rectangle. Their visible art occupies a smaller atlas rect.
+PLANT_PORTRAIT_BOTTOM_PADDING = {
+    "Peasniper": 172.07613,
+    "Sunflower": 165.05132,
+    "CherryBlaster": 218.02675,
+    "Nutknight": 179.02675,
+    "Potatomortar": 173.07613,
+    "SnowpeaWitch": 124.07612,
+    "ChomperViking": 175.07613,
+    "Repearbalester": 169.07613,
+    "StarfruitSwordImmortal": 123.00404,
+}
 
-def restore_main_menu_sprites(project: Path) -> None:
+
+def restore_sprite_bounds(path: Path, rect: tuple, offset: tuple) -> None:
+    source = path.read_text(encoding="utf-8")
+    x, y, width, height = rect
+    bounds = (
+        f"  m_Rect:\n    serializedVersion: 2\n    x: {x}\n    y: {y}\n"
+        f"    width: {width}\n    height: {height}\n"
+        "  m_Offset: {x: 0, y: 0}\n"
+    )
+    patched, count = re.subn(r"(?ms)^  m_Rect:\n.*?^  m_Offset: [^\n]+\n", bounds, source)
+    if count != 1:
+        raise ValueError(f"Unexpected rect layout in {path}")
+    patched, count = re.subn(r"(?m)^  m_Pivot: [^\n]+", "  m_Pivot: {x: 0.5, y: 0.5}", patched)
+    if count != 1:
+        raise ValueError(f"Unexpected pivot layout in {path}")
+    trimmed_offset = f"    textureRectOffset: {{x: {offset[0]}, y: {offset[1]}}}"
+    patched, count = re.subn(r"(?m)^    textureRectOffset: [^\n]+", trimmed_offset, patched, count=1)
+    if count != 1:
+        raise ValueError(f"Unexpected render rectangle layout in {path}")
+    path.write_text(patched, encoding="utf-8")
+
+
+def restore_menu_sprites(project: Path) -> None:
     for name, (rect, offset) in MAIN_MENU_SPRITES.items():
-        path = project / "Assets/Sprite" / (name + ".asset")
-        source = path.read_text(encoding="utf-8")
-        x, y, width, height = rect
-        bounds = (
-            f"  m_Rect:\n    serializedVersion: 2\n    x: {x}\n    y: {y}\n"
-            f"    width: {width}\n    height: {height}\n"
-            "  m_Offset: {x: 0, y: 0}\n"
-        )
-        patched, count = re.subn(r"(?ms)^  m_Rect:\n.*?^  m_Offset: [^\n]+\n", bounds, source)
-        if count != 1:
-            raise ValueError(f"Unexpected rect layout in {path}")
-        patched, count = re.subn(r"(?m)^  m_Pivot: [^\n]+", "  m_Pivot: {x: 0.5, y: 0.5}", patched)
-        if count != 1:
-            raise ValueError(f"Unexpected pivot layout in {path}")
-        trimmed_offset = f"    textureRectOffset: {{x: {offset[0]}, y: {offset[1]}}}"
-        patched, count = re.subn(r"(?m)^    textureRectOffset: [^\n]+", trimmed_offset, patched, count=1)
-        if count != 1:
-            raise ValueError(f"Unexpected render rectangle layout in {path}")
-        path.write_text(patched, encoding="utf-8")
+        restore_sprite_bounds(project / "Assets/Sprite" / (name + ".asset"), rect, offset)
+    portraits = project / "Assets/Resources/sprites/portrait/plant"
+    for name, padding in PLANT_PORTRAIT_BOTTOM_PADDING.items():
+        restore_sprite_bounds(portraits / (name + ".asset"), (0, 0, 450, 750), (0, padding))
 
 
 def restore_dynamic_font_atlases(project: Path) -> None:
@@ -61,5 +81,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--project", type=Path, required=True)
     args = parser.parse_args()
-    restore_main_menu_sprites(args.project)
+    restore_menu_sprites(args.project)
     restore_dynamic_font_atlases(args.project)

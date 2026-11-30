@@ -773,6 +773,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/scripts/actions/GodsPVZInteractionAuditR28.cs" "$PROJECT/Assets/Editor/"
           if [ '${{ inputs.gameplay_audit }}' = true ]; then
             cp "$GITHUB_WORKSPACE/scripts/actions/GodsPVZGameplayAuditR28.cs" "$PROJECT/Assets/Editor/"
+            cp "$GITHUB_WORKSPACE/scripts/actions/GodsPVZMenuAuditR28.cs" "$PROJECT/Assets/Editor/"
           fi
           set +e
           timeout --signal=TERM 300s xvfb-run -a -s '-screen 0 1280x720x24' "$UNITY" -batchmode -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZInteractionAuditR28.Begin -logFile "$OUT/evidence/r28-interaction-audit.log"
@@ -804,6 +805,7 @@ jobs:
           PROJECT="$(cat "$OUT/project-path.txt")"
           [ "$(sha256sum "$PROJECT/Assets/Plugins/GodsPVZRuntime1.dll" | awk '{print $1}')" = "$TEST_DLL_SHA256" ]
           cp "$GITHUB_WORKSPACE/scripts/actions/GodsPVZGameplayAuditR28.cs" "$PROJECT/Assets/Editor/"
+          cp "$GITHUB_WORKSPACE/scripts/actions/GodsPVZMenuAuditR28.cs" "$PROJECT/Assets/Editor/"
           python3 - "$PROJECT" "$OUT/evidence/r28-editor-tool-api-rename.json" <<'PY'
           from pathlib import Path
           import sys,hashlib,json

@@ -15,6 +15,9 @@ name: Startup R28 plant and zombie special functions - scoped real Unity
       desktop_followup:
         type: boolean
         default: false
+      desktop_menu:
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -392,7 +395,7 @@ jobs:
           python3 scripts/actions/restore_startup_r28_mouse_plane.py --project "$PROJECT" --evidence "$OUT/evidence"
           DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_card_portrait.py --project "$PROJECT" --evidence "$OUT/evidence")"
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
-          cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
+          cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
         fi
         "$UNITY" -batchmode -nographics -quit -projectPath "$PROJECT" -logFile "$OUT/evidence/special-prefab-import.log"
     - name: Run one real Unity special-functions batch on original prefab clones
@@ -449,7 +452,7 @@ jobs:
       if: inputs.desktop_ui
       shell: bash
       env:
-        GODSPVZ_GAMEPLAY_ROUTE: ${{ inputs.desktop_play && 'desktop_play' || 'desktop_ui' }}
+        GODSPVZ_GAMEPLAY_ROUTE: ${{ inputs.desktop_menu && 'desktop_menu' || inputs.desktop_play && 'desktop_play' || 'desktop_ui' }}
         GODSPVZ_POSTPLAY_ROUTE: ${{ inputs.desktop_followup && 'desktop_followup' || 'desktop_reload_save' }}
         LIBGL_ALWAYS_SOFTWARE: '1'
       run: |
@@ -460,7 +463,14 @@ jobs:
         UNITY="$(cat "$OUT/unity-path.txt")"
         PROJECT="$(cat "$OUT/project-path.txt")"
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
-        xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-ui"
+        result=0
+        xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-ui" || result=$?
+        if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_menu ] && [ -f "$OUT/desktop-ui/MENU-FINAL-SAVE.json" ]; then
+          GODSPVZ_MENU_EXPECTED_NAME="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["player_name"])' "$OUT/desktop-ui/GAMEPLAY-RESULT.json")" \
+          GODSPVZ_GAMEPLAY_ROUTE=desktop_menu_reload \
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-reload" || result=$?
+        fi
+        if [ "$result" -ne 0 ]; then exit "$result"; fi
         if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_play ]; then
           GODSPVZ_EXPECTED_SAVED_LEVEL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["disk_save_level"])' "$OUT/desktop-ui/GAMEPLAY-RESULT.json")" \
           GODSPVZ_GAMEPLAY_ROUTE="$GODSPVZ_POSTPLAY_ROUTE" \
@@ -503,6 +513,8 @@ jobs:
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/BATTLE-STATE.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/UNIT-TRAJECTORIES.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/BANK-OBSERVATIONS.jsonl
+          ${{ runner.temp }}/stage9-startup-r2/desktop-ui/MENU-INITIAL-SAVE.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-ui/MENU-FINAL-SAVE.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/screens/
           ${{ runner.temp }}/stage9-startup-r2/desktop-reload/GAMEPLAY-RESULT.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-reload/HOST-RESULT.json

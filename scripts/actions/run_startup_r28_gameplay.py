@@ -28,7 +28,7 @@ def main():
         '9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364')
     assert hashlib.sha256(plugin.read_bytes()).hexdigest() == expected
     env = dict(os.environ, GODSPVZ_GAMEPLAY_OUTPUT=str(output))
-    wall_limit = 1200 if env.get('GODSPVZ_GAMEPLAY_ROUTE') == 'desktop_play' else 500
+    wall_limit = 1200 if env.get('GODSPVZ_GAMEPLAY_ROUTE') in ('desktop_play', 'desktop_menu') else 500
     command = [args.unity, '-force-glcore', '-disable-assembly-updater', 'GodsPVZRuntime1.dll', '-projectPath', args.project,
                '-executeMethod', 'GodsPVZGameplayAuditR28.Begin',
                '-logFile', str(output / 'gameplay-unity.log')]
@@ -104,7 +104,7 @@ def main():
                     time.sleep(.1)
                     continue
                 last_sequence = request['sequence']
-                assert request['kind'] in ('move', 'click')
+                assert request['kind'] in ('move', 'click', 'scroll', 'type')
                 assert 0 <= request['x'] < 1600 and 0 <= request['y'] < 1000
                 # A click can reuse the previous coordinates. Waiting for a
                 # motion event in that case hangs; Unity observes the input below.
@@ -121,6 +121,14 @@ def main():
                         time.sleep(.05)
                     xdo('mouseup', x_button)
                     detail = 'UNITY_OBSERVED_RELEASE' if release.exists() else 'HOST_SIX_SECOND_SAFETY_RELEASE_NOT_INPUT_ACCEPTANCE'
+                elif request['kind'] == 'scroll':
+                    scroll = request['scroll']
+                    xdo('click', '--repeat', abs(scroll), '--delay', 85, 4 if scroll > 0 else 5)
+                    detail = 'XTest wheel input delivered'
+                elif request['kind'] == 'type':
+                    xdo('key', '--clearmodifiers', 'ctrl+a')
+                    xdo('type', '--clearmodifiers', '--delay', 60, '--', request['text'])
+                    detail = 'XTest keyboard input delivered'
                 else:
                     time.sleep(.6)  # Give the actual Editor player loop time to observe the move.
                     detail = 'XTest move delivered; actual Unity position checked by helper'
