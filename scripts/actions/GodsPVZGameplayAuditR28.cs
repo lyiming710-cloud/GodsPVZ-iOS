@@ -61,7 +61,7 @@ public static class GodsPVZGameplayAuditR28
     static int restartedBoard;
     static Vector2? previousSkillButtonPoint;
     static bool tutorialPlantOpened;
-    static float battleClearedAt;
+    static float battleClearedAt, victoryAt;
     static Type TypeNamed(string name) {return AppDomain.CurrentDomain.GetAssemblies().Select(a=>a.GetType(name,false)).FirstOrDefault(t=>t!=null);}
     static object Read(object o,string name) {if(o==null)return null;var f=o.GetType().GetField(name,BF);return f==null?null:f.GetValue(o);}
     static bool Bool(object o,string name) {return System.Object.Equals(Read(o,name),true);}
@@ -237,6 +237,14 @@ public static class GodsPVZGameplayAuditR28
             report.level_name="";report.original_config_sha256="";report.level=-1;
             report.configured_zombie_types=report.configured_flags=report.configured_waves=report.configured_sun=-1;
             Save();
+            if(DesktopPlay) {
+                var manager=Resources.Load<GameObject>("prefabs/managers/BoardManager");
+                var owner=manager==null?null:manager.GetComponent(TypeNamed("BoardManager"));
+                var settlement=Read(owner,"settlementUIControllerPrefab") as Component;
+                CheckNow("original_settlement_prefab_binding_loaded",settlement!=null,
+                    settlement==null?"BoardManager.settlementUIControllerPrefab is null":AssetDatabase.GetAssetPath(settlement));
+                if(settlement==null){Finish(false,"SETTLEMENT_PREFAB_IMPORT_BLOCKED");return;}
+            }
         }else{
             string config=Path.Combine(Application.streamingAssetsPath,"jsons/BoardData/Config/Adventure/19.json");if(!File.Exists(config)||Sha(config)!="da1d2483d8c436f7a439aa7904ee62e6a65c54990cf3ab95d6d3dfc70ef9e427")throw new InvalidOperationException("Actual Adventure 19 must match original PC config bytes");
             try{GodsPVZSdkHolderAuditR28.Run(Folder);}catch(Exception ex){Log("Actual SDK helper failure",ex.ToString(),LogType.Error);Finish(false,"ACTUAL_SDK_HELPER_PROBE_FAILED");return;}
@@ -353,8 +361,13 @@ public static class GodsPVZGameplayAuditR28
         }
         report.level=Int(board,"level");
         if(Bool(board,"isWon")) {
-            if(!report.whole_level_completed)Screenshot("battle-won");
+            if(!report.whole_level_completed) {
+                victoryAt=Time.time;
+                Screenshot("battle-won");
+            }
             report.whole_level_completed=true;
+            if(Time.time-victoryAt>15f)
+                throw new InvalidOperationException("Won the board without observing settlement within 15 game seconds");
             return false;
         }
         var dialogue=Read(board,"dialogueManager");

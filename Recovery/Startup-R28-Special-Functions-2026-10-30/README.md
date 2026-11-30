@@ -56,6 +56,8 @@ ILVerify 10.0.12 用同一 R28 程序集和已有 Unity 引用，检查了旧静
 
 [第六次试玩 46362100046](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/46362100046) 使用该候选清完 10 波。落地钱袋在画面左下角仅露出一小部分，试玩原先要求中心点可见，这次没有发出钱袋点击。后续使用 16:9 桌面 GameView，并依据游戏实际拾取半径点击可见部分。
 
+[第七次试玩 46364860707](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/46364860707) 清完 10 波、一次点击领取钱袋，观察到棋盘进入 `isWon`。拾取前实际鼠标世界坐标 Z 为 0。随后 `BoardManager.CreatSettlementScreen` 因已导入的预制体引用为空而中断。源资产保留 `BoardManager.settlementUIControllerPrefab` 到 `SettlementScreen` 组件的引用，初始化现在按依赖顺序重新导入两个资产，桌面测试在开打前检查该引用。
+
 后续仍需在桌面验证赢关和存档重载，以及有代表性的完整对战和技能动画。iPad 上的触屏、Metal、安装和设备音频待真机阶段。
 
 ## 前次导出实情

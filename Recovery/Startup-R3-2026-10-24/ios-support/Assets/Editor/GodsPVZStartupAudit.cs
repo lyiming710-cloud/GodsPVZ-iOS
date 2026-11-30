@@ -247,11 +247,14 @@ public static class GodsPVZStartupAudit
 
     public static void ReimportGameplayPrefabs()
     {
-        // Reload the original wave timings and almanac references against the migrated script types.
+        // Reload the gameplay assets against the migrated script types.
+        var options = ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate;
+        AssetDatabase.ImportAsset("Assets/Resources/prefabs/ui/SettlementScreen.prefab", options);
+        AssetDatabase.ImportAsset("Assets/Resources/prefabs/managers/BoardManager.prefab", options);
         AssetDatabase.ImportAsset("Assets/Resources/prefabs/managers/EnemyManager.prefab",
-            ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            options);
         AssetDatabase.ImportAsset("Assets/Resources/prefabs/ui/smallobjects/ZombieWindow.prefab",
-            ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            options);
     }
 
     private static void ImportOfficialTmpResources()
