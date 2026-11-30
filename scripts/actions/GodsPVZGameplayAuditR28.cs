@@ -147,7 +147,7 @@ public static class GodsPVZGameplayAuditR28
         if(!report.os_input_calibrated||EditorApplication.timeSinceStartup<nextNormalModal)return false;
         var warning=Callback("ClickExitButton","Window_T");
         if(warning!=null){if(++normalWarningClicks>12)throw new InvalidOperationException("Repeated original warning dialogs; original gameplay state is preserved");Screenshot("normal-warning");Event("NORMAL_WARNING_OS_CLICK_REQUESTED",0,0,0,Hierarchy(warning.transform));Request(UiPoint(warning),"close actual original Window_T warning with OS input");nextNormalModal=EditorApplication.timeSinceStartup+1.5;return true;}
-        var board=Find("Board");var resume=Callback("ResumeGame","Board");
+        var board=Find("Board");var resume=Callback("GameContinue_menu","Board");
         if(board!=null&&Bool(board,"gamePause")&&resume!=null){if(++normalResumeClicks>12)throw new InvalidOperationException("Repeated original pause menu; no timeScale fields changed");Event("NORMAL_RESUME_OS_CLICK_REQUESTED",0,0,0,Hierarchy(resume.transform));Request(UiPoint(resume),"resume actual original game through its visible button");nextNormalModal=EditorApplication.timeSinceStartup+1.5;return true;}
         return false;
     }
@@ -237,7 +237,7 @@ public static class GodsPVZGameplayAuditR28
         report.limits.Add("HP loss alone does not attribute damage to plants. Projectile creation and hit counters are separate observations; exact collision target may remain unproven.");
         report.limits.Add("No iOS hardware, touch delivery, full-wave or whole-game acceptance is implied.");
         report.limits.Add("Inactive scene objects are recorded at first sight or when their state changes. Active samples are spaced by "+(DesktopBattle?"0.5":"0.2")+" unscaled seconds.");
-        report.limits.Add("Normal warning OS clicks="+normalWarningClicks+"; visible normal ResumeGame OS clicks="+normalResumeClicks+". No direct pause/timeScale writes or fallback callback invocations.");
+        report.limits.Add("Normal warning OS clicks="+normalWarningClicks+"; visible Continue button OS clicks="+normalResumeClicks+". No direct pause/timeScale writes or fallback callback invocations.");
         Save();SessionState.SetBool(Active,false);EditorApplication.update-=Tick;Application.logMessageReceived-=Log;
         // CaptureScreenshot is written by a rendered frame, so allow the final
         // requested image to finish instead of exiting in the same callback.
@@ -574,7 +574,7 @@ public static class GodsPVZGameplayAuditR28
             case 30:
                 action="Observe pause and click Resume";
                 RequireObserved("pause_menu_visible_from_mouse",Bool(Find("Board"),"gamePause")&&Visible(Read(Find("Board"),"menu")),"board pause state and menu");
-                Click("ResumeGame","Board","resume live board");break;
+                Click("GameContinue_menu","Board","continue from the board pause menu");break;
             case 31:
                 action="Observe resume and open the board menu again";
                 RequireObserved("board_resumed_from_mouse",!Bool(Find("Board"),"gamePause"),"board pause cleared");
