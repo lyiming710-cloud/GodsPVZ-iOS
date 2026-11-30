@@ -41,7 +41,7 @@ public static class GodsPVZGameplayAuditR28
         public int save_level_before=-1, save_level_after=-1, disk_save_level=-1, skill_shots, sun_pickup_clicks, battle_attempts=1;
         public string player_name;
         public bool settlement_observed, saved_progress_reloaded;
-        public bool battle_cleared, level_award_observed;
+        public bool battle_cleared, level_award_observed, level_award_landed;
         public int level_award_clicks;
         public float coordinate_correction_x,coordinate_correction_y,board_start_time=-1,observed_game_seconds;
         public List<Check> checks=new List<Check>();public List<ActionRow> actions=new List<ActionRow>();public List<InputObservation> input_observations=new List<InputObservation>();public List<ErrorRow> runtime_errors=new List<ErrorRow>();public List<string> limits=new List<string>();public List<int> zombie_types_observed=new List<int>(),active_zombie_types_observed=new List<int>(),zombie_instances_observed=new List<int>(),plant_instances_observed=new List<int>();
@@ -81,7 +81,7 @@ public static class GodsPVZGameplayAuditR28
     static void Log(string message,string stack,LogType type) {if(report==null||(type!=LogType.Error&&type!=LogType.Exception&&type!=LogType.Assert))return;var old=report.runtime_errors.FirstOrDefault(r=>r.message==message&&r.stack==stack);if(old!=null){old.count++;return;}if(report.runtime_errors.Count<200)report.runtime_errors.Add(new ErrorRow{message=message,stack=stack,count=1});}
     static void Event(string kind,int unit,int source,int target,string detail) {File.AppendAllText(Path.Combine(Folder,"COMBAT-EVENTS.jsonl"),JsonUtility.ToJson(new EventRow{utc=DateTime.UtcNow.ToString("o"),frame=Time.frameCount,kind=kind,unit=unit,source_plant=source,target=target,detail=detail})+"\n");}
     static void View() {
-        if(view==null){var t=typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView",true);view=EditorWindow.GetWindow(t,true,"GodsPVZ actual gameplay",true);view.position=new Rect(40,60,1360,860);view.Show();}
+        if(view==null){var t=typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView",true);view=EditorWindow.GetWindow(t,true,"GodsPVZ actual gameplay",true);view.position=DesktopPlay?new Rect(40,60,1280,743):new Rect(40,60,1360,860);view.Show();}
         view.Focus();
     }
     static Vector2 Desktop(Vector2 screen) {
@@ -160,7 +160,7 @@ public static class GodsPVZGameplayAuditR28
         if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));}
         report.observed_game_seconds=Time.time-report.board_start_time;
         if(Time.unscaledTime-lastScreen>=15){Screenshot("combat");lastScreen=Time.unscaledTime;}
-        ObserveDevices();if(Time.unscaledTime-lastSample<0.2f)return;lastSample=Time.unscaledTime;var sampleBatch=new System.Text.StringBuilder();
+        ObserveDevices();if(Time.unscaledTime-lastSample<(DesktopPlay?0.5f:0.2f))return;lastSample=Time.unscaledTime;var sampleBatch=new System.Text.StringBuilder();
         foreach(string kind in new[]{"Zombie","Plant","Projectile"})foreach(var c in SceneUnits(kind)){
             // Retain inactive scene units too. Raw presence is not combat progress.
             // Active/on-field requirements are applied only to progress counters.
@@ -218,7 +218,7 @@ public static class GodsPVZGameplayAuditR28
         report.limits.Add("Trajectory/attack observations are recorded samples, not a native behavioral equivalence proof. Preplaced devices can damage zombies.");
         report.limits.Add("HP loss alone does not attribute damage to plants. Projectile creation and hit counters are separate observations; exact collision target may remain unproven.");
         report.limits.Add("No iOS hardware, touch delivery, full-wave or whole-game acceptance is implied.");
-        report.limits.Add("Inactive scene objects are recorded at first sight and whenever their complete observed state changes; identical inactive repeats suppressed="+inactiveRepeats+". Active samples keep the original 0.2-second interval.");
+        report.limits.Add("Inactive scene objects are recorded at first sight or when their state changes. Active samples are spaced by "+(DesktopPlay?"0.5":"0.2")+" unscaled seconds.");
         report.limits.Add("Normal warning OS clicks="+normalWarningClicks+"; visible normal ResumeGame OS clicks="+normalResumeClicks+". No direct pause/timeScale writes or fallback callback invocations.");
         Save();SessionState.SetBool(Active,false);EditorApplication.update-=Tick;Application.logMessageReceived-=Log;
         // CaptureScreenshot is written by a rendered frame, so allow the final
@@ -276,10 +276,11 @@ public static class GodsPVZGameplayAuditR28
         var enemy=Read(Read(plant,"board"),"enemyManager");
         bool finalWave=Int(enemy,"theWave")>=Int(enemy,"wavesNum")-1;
         bool finalWaveDispatched=finalWave&&Bool(enemy,"finish");
+        var zombies=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")).ToArray();
+        bool reserveForFlags=finalWave&&(!finalWaveDispatched||zombies.Any(z=>Int(z,"ID")==1));
         float priority=float.PositiveInfinity;
         MonoBehaviour target=null;
-        foreach(var zombie in All("Zombie")) {
-            if(!Bool(zombie,"isOnBoard")||Bool(zombie,"isDying")||Bool(zombie,"isDied"))continue;
+        foreach(var zombie in zombies) {
             var center=zombie.transform.position;
             center.x=Convert.ToSingle(Read(zombie,"fX"));
             center.y=Convert.ToSingle(Read(zombie,"fY"))+Convert.ToSingle(Read(zombie,"fH"))*.25f;
@@ -287,7 +288,7 @@ public static class GodsPVZGameplayAuditR28
             bool covered=Int(zombie,"gridY")==plantRow;
             bool nearHouse=position.x<Screen.width*.2f;
             bool flagBearer=finalWaveDispatched&&Int(zombie,"ID")==1;
-            if(!flagBearer&&!nearHouse&&(finalWave||covered&&!fullCharge))continue;
+            if(!flagBearer&&!nearHouse&&(reserveForFlags||covered&&!fullCharge))continue;
             float score=position.x+(covered&&!nearHouse?Screen.width:0);
             if(flagBearer)score=position.x-2*Screen.width+(covered?-Screen.width*.15f:0);
             if(score>=priority)continue;
@@ -323,7 +324,22 @@ public static class GodsPVZGameplayAuditR28
             return true;
         }
         if(award==null||Int(award,"movementTracks")!=5)return false;
-        if(!RequestWorld(award.transform.position,"collect the original level-clear moneybag"))return false;
+        var camera=Camera.main;
+        var center=award.transform.position;
+        var projected=camera.WorldToScreenPoint(center);
+        var click=new Vector2(Mathf.Clamp(projected.x,3f,Screen.width-4f),Mathf.Clamp(projected.y,3f,Screen.height-4f));
+        var reach=camera.ScreenToWorldPoint(new Vector3(click.x,click.y,projected.z));
+        reach.z=0f;
+        float distance=Vector3.Distance(reach,center), radius=Convert.ToSingle(Read(award,"touch_R"));
+        if(!report.level_award_landed) {
+            report.level_award_landed=true;
+            Event("ORIGINAL_LEVEL_AWARD_LANDED",Instance(award),0,0,
+                "world="+center+" screen="+projected+" distance from playable edge="+distance+
+                "/"+radius+" mouse world="+F(Find("MouseManager"),"mouseWorldPosition"));
+            Screenshot("level-award");
+        }
+        if(projected.z<=0f||distance>radius)return false;
+        Request(click,"collect the original level-clear moneybag");
         report.level_award_clicks++;
         return true;
     }
