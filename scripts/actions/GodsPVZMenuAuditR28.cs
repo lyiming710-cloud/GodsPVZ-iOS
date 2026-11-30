@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -12,7 +13,7 @@ public static partial class GodsPVZGameplayAuditR28
 {
     const string FixtureName="R28Lab", RenamedFixture="R28Test", NewFixture="R28New";
     static readonly int[] MenuPlantIds={0,1,2,3,4,5,6,7,49};
-    static readonly int[] MenuSupplyIds={1,2,3,4,5,6,7,8,10,11,16,17,18,21,22,23,24,25,26,28,29,30,31,32,33,34,35,37,38,39,40};
+    static readonly int[] MenuSupplyIds={0,1,2,3,4,5,6,7,8,10,11,16,17,18,21,22,23,24,25,26,28,29,30,31,32,33,34,35,37,38,39,40};
     static bool DesktopMenu => Route=="desktop_menu" || Route=="desktop_menu_reload";
 
     [Serializable] public class MenuResult {
@@ -30,7 +31,7 @@ public static partial class GodsPVZGameplayAuditR28
     }
     static List<MenuCase> menuPlan;
     static MenuResult menuResult;
-    static int menuIndex,menuStep,menuScrolls,menuErrorsBefore;
+    static int menuIndex,menuStep,menuScrolls,menuErrorsBefore,menuResetFrame=-1;
     static double nextMenuAt;
     static MenuPurchase menuPurchase;
     static int examinedId,initialLevel,initialSkill,initialOrder,initialUnlocked;
@@ -65,7 +66,7 @@ public static partial class GodsPVZGameplayAuditR28
         else Call(saves,"CreateNewPlayerSave",FixtureName);
         var save=CurrentSave();
         if(F(save,"playerName")!=FixtureName)throw new InvalidOperationException("Original save creation did not select the fixture");
-        FixtureSet(save,"adventureLevel",26);
+        FixtureSet(save,"adventureLevel",41);
         foreach(string flag in new[]{"miniGameUnlock","puzzleUnlock","survivalUnlock"})FixtureSet(save,flag,true);
         foreach(string bits in new[]{"almanac_ZombieLock","almanac_DeviceLock","adventureHardPassed","key_Tutorial"}) {
             var array=(bool[])Read(save,bits);
@@ -123,7 +124,16 @@ public static partial class GodsPVZGameplayAuditR28
             var high=RectTransformUtility.WorldToScreenPoint(camera,corners[2]);
             if(point.y<low.y+4f || point.y>high.y-4f) {
                 if(++menuScrolls>8)throw new InvalidOperationException("Control remained outside its viewport: "+Hierarchy(go.transform));
-                Request(UiPoint(viewport.gameObject),"scroll to "+action,click:false,scroll:point.y<low.y ? -1 : 1);
+                var scrollRect=viewport.parent.GetComponent(TypeNamed("UnityEngine.UI.ScrollRect"));
+                var scrollbar=Property(scrollRect,"verticalScrollbar") as Component;
+                if(Visible(scrollbar)) {
+                    var bar=(RectTransform)scrollbar.transform;
+                    var y=point.y<low.y ? bar.rect.yMin+4f : bar.rect.yMax-4f;
+                    var trackPoint=RectTransformUtility.WorldToScreenPoint(camera,bar.TransformPoint(new Vector3(bar.rect.center.x,y,0)));
+                    Request(trackPoint,"scrollbar track to "+action);
+                } else {
+                    Request(UiPoint(viewport.gameObject),"scroll to "+action,click:false,scroll:point.y<low.y ? -9 : 9);
+                }
                 throw new MenuScroll();
             }
         }
@@ -175,7 +185,8 @@ public static partial class GodsPVZGameplayAuditR28
         Tap("ClosePlantDetial","AlmanacUIController"),PathTap("/PlantHome/Return"),Tap("ReturnMain","AlmanacUIController")
     };
     static void AddPlantCase(List<MenuCase> plan,string name,int id,params Action[] actions) {
-        plan.Add(new MenuCase{Name=name,Steps=OpenPlant(id).Concat(actions).Concat(ClosePlant()).ToArray()});
+        plan.Add(new MenuCase{Name=name,Steps=OpenPlant(id).Concat(actions).Concat(ClosePlant())
+            .Concat(new[]{Tap("QuitGame","MainUIController")}).ToArray()});
     }
     static GameObject Selectable(object owner,string field) => GameObjectOf(Read(owner,field));
     static object Property(object owner,string name) => owner?.GetType().GetProperty(name)?.GetValue(owner,null);
@@ -223,7 +234,15 @@ public static partial class GodsPVZGameplayAuditR28
         }});
         AddPlantCase(plan,"plant_level_upgrade",0,
             PathTap("/LvUp/LevelSelector/NextLevel"),
-            ObserveMenu("level-up-preview",()=>ReadPurchase("targetLevel")),
+            ObserveMenu("level-up-preview",()=>{
+                ReadPurchase("targetLevel");
+                var detail=PlantDetail();
+                var hp=((IList)Read(detail,"plantDataUIControllers"))[0];
+                var preview=Convert.ToSingle(Read(Read(detail,"targetPlantSave"),"maxHealthPoint"));
+                var shown=RenderedText(hp,"levelUpPreviewText");
+                Expect("level_preview_displays_target_health",preview>0&&shown==preview.ToString("0",CultureInfo.InvariantCulture),
+                    "model "+preview+" UI "+shown);
+            }),
             Tap("Button_LevelUp","Almanac_PlantDetail"),
             ObserveMenu("level-up-result",()=>{
                 int level=Int(SavedPlant(CurrentSave(),0),"level");
@@ -243,7 +262,8 @@ public static partial class GodsPVZGameplayAuditR28
                 CheckPurchase();
             }),
             PathTap("/SkillSystem/Skill2"),
-            ObserveMenu("unlocked-second-skill",()=>Expect("second_skill_selects",Int(Read(PlantDetail(),"skillSystem"),"skillID")==2)),
+            ObserveMenu("unlocked-second-skill",()=>Expect("second_skill_selects",Int(Read(PlantDetail(),"skillSystem"),"skillID")==2)));
+        AddPlantCase(plan,"plant_talent_description",3,
             PathTap("/TalentSystem/Talent1"),
             ObserveMenu("plant-talent",()=>Expect("talent_description_populated",
                 !String.IsNullOrWhiteSpace(RenderedText(Read(PlantDetail(),"talentSystem"),"talentDescription")))));
@@ -397,7 +417,7 @@ public static partial class GodsPVZGameplayAuditR28
             Tap("UnfoldManagerPage","SavesUIController"),SaveClick(null),PathTap("/InputField (TMP)"),TextEntry(NewFixture),Tap("Yes","Window_I"),
             ObserveMenu("save-created",()=>Expect("new_profile_created",F(CurrentSave(),"playerName")==NewFixture&&NamedProfile(DiskProfiles(),NewFixture)!=null)),
             Tap("UnfoldManagerPage","SavesUIController"),()=>SaveClick(expectedName)(),
-            ()=>Expect("profile_switched",F(CurrentSave(),"playerName")==expectedName&&Int(CurrentSave(),"adventureLevel")==26),
+            ()=>Expect("profile_switched",F(CurrentSave(),"playerName")==expectedName&&Int(CurrentSave(),"adventureLevel")==41),
             Tap("UnfoldManagerPage","SavesUIController"),SaveClick(NewFixture,true),Tap("No","Window_Q"),
             ()=>Expect("delete_cancel_keeps_profile",NamedProfile(CurrentProfiles(),NewFixture)!=null),
             SaveClick(NewFixture,true),Tap("Yes","Window_Q"),
@@ -419,6 +439,13 @@ public static partial class GodsPVZGameplayAuditR28
         try {
             if(InputPending()||EditorApplication.timeSinceStartup<nextMenuAt||
                 DateTime.UtcNow.Ticks<Int64.Parse(SessionState.GetString(Next,"0")))return;
+            if(menuResetFrame>=0) {
+                if(Time.frameCount<=menuResetFrame)return;
+                menuResetFrame=-1;
+                SceneManager.LoadScene("MainMenu");
+                nextMenuAt=EditorApplication.timeSinceStartup+5;
+                return;
+            }
             if(Route=="desktop_menu_reload") {
                 var save=CurrentSave();
                 Expect("fresh_process_profile_loaded",F(save,"playerName")==Environment.GetEnvironmentVariable("GODSPVZ_MENU_EXPECTED_NAME"));
@@ -435,6 +462,12 @@ public static partial class GodsPVZGameplayAuditR28
             if(menuPlan==null) {
                 CreateMenuFixture();
                 menuPlan=BuildMenuPlan();
+                var selected=(Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES")??"")
+                    .Split(new[]{','},StringSplitOptions.RemoveEmptyEntries).Select(s=>s.Trim()).ToArray();
+                if(selected.Length>0) {
+                    if(selected.Any(s=>menuPlan.All(c=>c.Name!=s)))throw new InvalidOperationException("Unknown menu case");
+                    menuPlan=menuPlan.Where(c=>selected.Contains(c.Name)).ToList();
+                }
                 nextMenuAt=EditorApplication.timeSinceStartup+2;
                 Save();return;
             }
@@ -479,8 +512,7 @@ public static partial class GodsPVZGameplayAuditR28
             menuResult.detail=ex.ToString();
             Screenshot("menu-issue-"+menuResult.feature);
             EndMenuCase();
-            SceneManager.LoadScene("MainMenu");
-            nextMenuAt=EditorApplication.timeSinceStartup+5;
+            menuResetFrame=Time.frameCount;
         }
     }
     static void EndMenuCase() {
