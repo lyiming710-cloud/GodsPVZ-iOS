@@ -31,7 +31,7 @@ public static partial class GodsPVZGameplayAuditR28
     }
     static List<MenuCase> menuPlan;
     static MenuResult menuResult;
-    static int menuIndex,menuStep,menuScrolls,menuErrorsBefore,menuResetFrame=-1;
+    static int menuIndex,menuStep,menuScrolls,menuErrorsBefore,menuResetFrame=-1,menuCalibrationFrame;
     static double nextMenuAt;
     static MenuPurchase menuPurchase;
     static int examinedId,initialLevel,initialSkill,initialOrder,initialUnlocked;
@@ -468,10 +468,14 @@ public static partial class GodsPVZGameplayAuditR28
                     if(selected.Any(s=>menuPlan.All(c=>c.Name!=s)))throw new InvalidOperationException("Unknown menu case");
                     menuPlan=menuPlan.Where(c=>selected.Contains(c.Name)).ToList();
                 }
-                nextMenuAt=EditorApplication.timeSinceStartup+2;
+                // Play-mode domain reload can recreate the floating Game View.
+                // Let its layout settle before translating X11 coordinates.
+                View();
+                menuCalibrationFrame=Time.frameCount+6;
                 Save();return;
             }
             if(!report.os_input_calibrated) {
+                if(Time.frameCount<menuCalibrationFrame)return;
                 if(report.calibration_attempts++>=3)throw new InvalidOperationException("Menu XTest calibration failed");
                 Request(new Vector2(Screen.width/2f,Screen.height/2f),"calibrate menu XTest input",click:false);
                 return;
