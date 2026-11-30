@@ -52,6 +52,8 @@ ILVerify 10.0.12 用同一 R28 程序集和已有 Unity 引用，检查了旧静
 
 [第四次试玩 46333268061](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/46333268061) 清完了 10 波，场上僵尸归零，棋盘进入 `isFinished`。试玩等待自动结算直至上限。原版 PC 的胜利掉落路径调用 `CreateProject(2, 4, position)` 生成钱袋，随后由鼠标点击触发领取和结算。桌面驱动加入右键收起工具及左键点击钱袋。
 
+[第五次试玩 46359658742](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/46359658742) 确认钱袋已落地，Unity 收到 28 次坐标匹配的鼠标点击，仍未拾取。PC 原版 `MouseManager.Update` 在 `0x180321906` 将鼠标世界坐标的 Z 写为零。恢复版遗漏这一步，钱袋距离比较使用了相机平面的 Z。新候选 `a001a92d…f4477` 恢复这一处赋值，改动位于 `0x060001C2` 的原始方法槽内。
+
 后续仍需在桌面验证赢关和存档重载，以及有代表性的完整对战和技能动画。iPad 上的触屏、Metal、安装和设备音频待真机阶段。
 
 ## 前次导出实情

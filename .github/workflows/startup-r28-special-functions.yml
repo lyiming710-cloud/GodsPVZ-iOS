@@ -385,6 +385,8 @@ jobs:
         PROJECT="$(cat "$OUT/project-path.txt")"
         python3 scripts/actions/stage_startup_r28_prefabs.py "$PROJECT" "$RUNNER_TEMP/r28-prepared-prefabs"
         if [ '${{ inputs.desktop_ui }}' = true ]; then
+          MOUSE_PLANE_DLL="$(python3 scripts/actions/restore_startup_r28_mouse_plane.py --project "$PROJECT" --evidence "$OUT/evidence")"
+          echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$MOUSE_PLANE_DLL" >> "$GITHUB_ENV"
           cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
         fi
         "$UNITY" -batchmode -nographics -quit -projectPath "$PROJECT" -logFile "$OUT/evidence/special-prefab-import.log"

@@ -23,7 +23,9 @@ def main():
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     plugin = Path(args.project) / 'Assets/Plugins/GodsPVZRuntime1.dll'
-    expected = '9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364'
+    expected = os.environ.get(
+        'GODSPVZ_GAMEPLAY_CANDIDATE_SHA256',
+        '9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364')
     assert hashlib.sha256(plugin.read_bytes()).hexdigest() == expected
     env = dict(os.environ, GODSPVZ_GAMEPLAY_OUTPUT=str(output))
     wall_limit = 1200 if env.get('GODSPVZ_GAMEPLAY_ROUTE') == 'desktop_play' else 500

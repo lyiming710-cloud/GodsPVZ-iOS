@@ -14,7 +14,8 @@ using UnityEditor.SceneManagement;
 public static class GodsPVZGameplayAuditR28
 {
     const string Active="GodsPVZ.R28ComplexGameplay.Active", Stage="GodsPVZ.R28ComplexGameplay.Stage", Start="GodsPVZ.R28ComplexGameplay.Start", Next="GodsPVZ.R28ComplexGameplay.Next";
-    const string Expected="9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364";
+    static string Expected => Environment.GetEnvironmentVariable("GODSPVZ_GAMEPLAY_CANDIDATE_SHA256")??
+        "9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364";
     const BindingFlags BF=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
     [Serializable] public class Check { public string name,detail;public bool pass; }
     [Serializable] public class ActionRow { public int stage,frame;public string utc,action,scene,detail; }
