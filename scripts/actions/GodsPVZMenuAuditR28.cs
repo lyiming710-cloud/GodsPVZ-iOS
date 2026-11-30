@@ -126,13 +126,16 @@ public static partial class GodsPVZGameplayAuditR28
                 if(++menuScrolls>8)throw new InvalidOperationException("Control remained outside its viewport: "+Hierarchy(go.transform));
                 var scrollRect=viewport.parent.GetComponent(TypeNamed("UnityEngine.UI.ScrollRect"));
                 var scrollbar=Property(scrollRect,"verticalScrollbar") as Component;
-                if(Visible(scrollbar)) {
-                    var bar=(RectTransform)scrollbar.transform;
-                    var y=point.y<low.y ? bar.rect.yMin+4f : bar.rect.yMax-4f;
-                    var trackPoint=RectTransformUtility.WorldToScreenPoint(camera,bar.TransformPoint(new Vector3(bar.rect.center.x,y,0)));
+                var bar=scrollbar==null ? null : (RectTransform)scrollbar.transform;
+                var y=bar==null ? 0f : point.y<low.y ? bar.rect.yMin+4f : bar.rect.yMax-4f;
+                var trackPoint=bar==null ? Vector2.zero : RectTransformUtility.WorldToScreenPoint(
+                    camera,bar.TransformPoint(new Vector3(bar.rect.center.x,y,0)));
+                if(Visible(scrollbar)&&new Rect(0,0,Screen.width,Screen.height).Contains(trackPoint)) {
                     Request(trackPoint,"scrollbar track to "+action);
                 } else {
-                    Request(UiPoint(viewport.gameObject),"scroll to "+action,click:false,scroll:point.y<low.y ? -9 : 9);
+                    var inside=new Vector2((Mathf.Max(0f,low.x)+Mathf.Min(Screen.width,high.x))*.5f,
+                                           (Mathf.Max(0f,low.y)+Mathf.Min(Screen.height,high.y))*.5f);
+                    Request(inside,"scroll to "+action,click:false,scroll:point.y<low.y ? -36 : 36);
                 }
                 throw new MenuScroll();
             }
@@ -265,8 +268,12 @@ public static partial class GodsPVZGameplayAuditR28
             ObserveMenu("unlocked-second-skill",()=>Expect("second_skill_selects",Int(Read(PlantDetail(),"skillSystem"),"skillID")==2)));
         AddPlantCase(plan,"plant_talent_description",3,
             PathTap("/TalentSystem/Talent1"),
-            ObserveMenu("plant-talent",()=>Expect("talent_description_populated",
-                !String.IsNullOrWhiteSpace(RenderedText(Read(PlantDetail(),"talentSystem"),"talentDescription")))));
+            ObserveMenu("plant-talent",()=>{
+                var talent=Read(PlantDetail(),"talentSystem");
+                var expected=((string[])Read(CurrentDetailPlant(),"talents"))[0];
+                Expect("talent_description_matches_first_talent",
+                    !String.IsNullOrWhiteSpace(expected)&&RenderedText(talent,"talentDescription")==expected);
+            }));
         AddPlantCase(plan,"plant_skill_level_upgrade",2,
             Tap("Button_TargetSkillUp","Almanac_PlantDetail"),
             ObserveMenu("skill-up-preview",()=>ReadPurchase("targetSkillLevel")),
@@ -426,9 +433,19 @@ public static partial class GodsPVZGameplayAuditR28
             Tap("FoldManagerPage","SavesUIController")
         }});
         plan.Add(new MenuCase{Name="exit_button_saves_profile",Steps=new Action[]{
-            ()=>{saveTimeBeforeQuit=File.GetLastWriteTimeUtc(MenuSavePath()).Ticks;MenuPoint(Callback("QuitGame","MainUIController"),"exit and save");},
+            Tap("UnfoldOptionsMenu","MainUIController"),
+            ()=>originalAutoSlow=Bool(Lawn(),"autoTimeSlow"),
+            PathTap("/Toggles/G/Toggle"),Tap("FoldOptionsMenu","MainUIController"),
             ()=> {
-                Expect("exit_rewrites_original_save",File.GetLastWriteTimeUtc(MenuSavePath()).Ticks>saveTimeBeforeQuit);
+                Expect("exit_test_changed_setting",Bool(Lawn(),"autoTimeSlow")!=originalAutoSlow&&
+                    Bool(NamedProfile(DiskProfiles(),expectedName),"autoTimeSlow")==originalAutoSlow);
+                saveTimeBeforeQuit=File.GetLastWriteTimeUtc(MenuSavePath()).Ticks;
+                MenuPoint(Callback("QuitGame","MainUIController"),"exit and save");
+            },
+            ()=> {
+                var stored=NamedProfile(DiskProfiles(),expectedName);
+                Expect("exit_writes_changed_setting",File.GetLastWriteTimeUtc(MenuSavePath()).Ticks>saveTimeBeforeQuit&&
+                    Bool(stored,"autoTimeSlow")==!originalAutoSlow);
                 File.Copy(MenuSavePath(),Path.Combine(Folder,"MENU-FINAL-SAVE.json"));
             }
         }});
@@ -471,7 +488,7 @@ public static partial class GodsPVZGameplayAuditR28
                 // Play-mode domain reload can recreate the floating Game View.
                 // Let its layout settle before translating X11 coordinates.
                 View();
-                menuCalibrationFrame=Time.frameCount+6;
+                menuCalibrationFrame=Time.frameCount+14;
                 Save();return;
             }
             if(!report.os_input_calibrated) {
