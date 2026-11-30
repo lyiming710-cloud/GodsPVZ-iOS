@@ -530,6 +530,26 @@ public static class GodsPVZGameplayAuditR28
         report.level_award_clicks++;
         return true;
     }
+    static void ObserveFollowupDialogue(object dialogue) {
+        if(VisualCount("dialogue-glyphs")>0)return;
+        var text=Read(dialogue,"text_Dialogue")as Component;
+        if(text==null)return;
+        var type=text.GetType();
+        var line=type.GetProperty("text")?.GetValue(text,null)as string;
+        if(line==null||!line.Contains("战斗吃力，不妨"))return;
+        var textInfo=type.GetProperty("textInfo").GetValue(text,null);
+        var characters=(Array)Read(textInfo,"characterInfo");
+        int count=Int(textInfo,"characterCount");
+        var visible=characters.Cast<object>().Take(count).Where(c=>Bool(c,"isVisible"))
+            .Select(c=>Convert.ToChar(Read(c,"character"))).ToArray();
+        var font=type.GetProperty("font").GetValue(text,null);
+        var atlas=((Texture2D[])font.GetType().GetProperty("atlasTextures").GetValue(font,null))[0];
+        bool eat=visible.Contains('吃'), suggest=visible.Contains('妨');
+        string detail="original line="+line+"; visible 吃="+eat+" 妨="+suggest+
+            "; atlas "+atlas.format+" readable="+atlas.isReadable+" "+atlas.width+"x"+atlas.height;
+        CheckNow("original_dialogue_eat_and_suggest_glyphs_rendered",eat&&suggest,detail);
+        VisualFrame("dialogue-glyphs",Instance(text),0,0,detail,1);
+    }
     static bool PlayBattleTurn(MonoBehaviour board) {
         if(board==null)return false;
         if(report.level<0&&Int(board,"level")==1) {
@@ -551,6 +571,7 @@ public static class GodsPVZGameplayAuditR28
         }
         var dialogue=Read(board,"dialogueManager");
         if(Bool(dialogue,"isRunning")) {
+            if(FollowupPlay)ObserveFollowupDialogue(dialogue);
             var advance=Callback("NextDialogue","DialogueManager_OnBoard");
             if(advance!=null) {
                 report.dialogue_clicks++;

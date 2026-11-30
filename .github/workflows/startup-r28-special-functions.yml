@@ -388,6 +388,7 @@ jobs:
         PROJECT="$(cat "$OUT/project-path.txt")"
         python3 scripts/actions/stage_startup_r28_prefabs.py "$PROJECT" "$RUNNER_TEMP/r28-prepared-prefabs"
         if [ '${{ inputs.desktop_ui }}' = true ]; then
+          python3 scripts/actions/restore_startup_r28_ui_assets.py --project "$PROJECT"
           python3 scripts/actions/restore_startup_r28_mouse_plane.py --project "$PROJECT" --evidence "$OUT/evidence"
           DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_card_portrait.py --project "$PROJECT" --evidence "$OUT/evidence")"
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
