@@ -37,7 +37,7 @@ public static class GodsPVZGameplayAuditR28
         public int level=19,configured_zombie_types=14,configured_flags=3,configured_waves=30,configured_sun=1500,selected_card_instance,selected_plant_id=-1,bank_card_instance,planting_attempts,dialogue_clicks,calibration_attempts,last_input_sequence,last_frame,observed_frames,unit_samples,projectiles_with_live_plant_source,health_decrease_events,projectile_hit_count_events;
         public bool collection_complete,device_execution=false,game_fields_assigned=false,game_dll_changed=false,save_unlock_modified=false,level_data_modified=false,units_spawned_by_probe=false,unit_update_or_damage_called_by_probe=false,os_input_calibrated,selected_after_os_input,confirmed_after_os_input,board_started,plant_on_field_observed,plant_count_increased_after_input,complex_gameplay_pass=false,whole_level_completed=false,planting_blocked;
         public string planting_block_reason;
-        public int save_level_before=-1, save_level_after=-1, disk_save_level=-1, skill_shots, sun_pickup_clicks;
+        public int save_level_before=-1, save_level_after=-1, disk_save_level=-1, skill_shots, sun_pickup_clicks, battle_attempts=1;
         public string player_name;
         public bool settlement_observed, saved_progress_reloaded;
         public float coordinate_correction_x,coordinate_correction_y,board_start_time=-1,observed_game_seconds;
@@ -55,6 +55,7 @@ public static class GodsPVZGameplayAuditR28
     static int WallLimit => DesktopPlay ? 1100 : 420;
     static Component aimedPlant;
     static int layersBeforeShot, aimedZombie;
+    static int restartedBoard;
     static Vector2? previousSkillButtonPoint;
     static bool tutorialPlantOpened;
     static Type TypeNamed(string name) {return AppDomain.CurrentDomain.GetAssemblies().Select(a=>a.GetType(name,false)).FirstOrDefault(t=>t!=null);}
@@ -196,7 +197,7 @@ public static class GodsPVZGameplayAuditR28
     static Vector2 PlantingPoint() {
         var board=Find("Board");object config=Read(board,"boardConfig");if(config==null)throw new InvalidOperationException("Actual board config unavailable");var camera=Camera.main;if(camera==null)throw new InvalidOperationException("No actual main gameplay camera");
         // Select an actual unoccupied grass cell, without changing a map or grid.
-        int[] rows=DesktopPlay?new[]{3,2,4,1,5}:new[]{1,2,3,4,5};
+        int[] rows=DesktopPlay?(report.battle_attempts==1?new[]{2,3,4,1,5}:new[]{3,2,4,1,5}):new[]{1,2,3,4,5};
         for(int x=DesktopPlay?1:2;x<=(DesktopPlay?9:5);x++)foreach(int y in rows){
             object grid=Call(board,"GetGrid",x,y);if(grid==null||Int(grid,"gridState")!=1||Live(Read(grid,"plant_common"))||Live(Read(grid,"plant_bottom"))||Live(Read(grid,"device_common")))continue;
             object hand=Read(Find("MouseManager"),"plantPrefabOnHand");if(!Live(hand)||!System.Object.Equals(Call(grid,"CanPlanting",hand),true))continue;
@@ -267,6 +268,9 @@ public static class GodsPVZGameplayAuditR28
         int plantRow=Int(plant,"GridY");
         var skill=Read(plant,"skill");
         bool fullCharge=Int(skill,"chargedLayer")>=Int(skill,"maxChargedLayer");
+        var enemy=Read(Read(plant,"board"),"enemyManager");
+        bool finalWave=Int(enemy,"theWave")>=Int(enemy,"wavesNum")-1;
+        bool finalWaveDispatched=finalWave&&Bool(enemy,"finish");
         float priority=float.PositiveInfinity;
         MonoBehaviour target=null;
         foreach(var zombie in All("Zombie")) {
@@ -277,8 +281,10 @@ public static class GodsPVZGameplayAuditR28
             if(!ScreenPoint(center,out var position))continue;
             bool covered=Int(zombie,"gridY")==plantRow;
             bool nearHouse=position.x<Screen.width*.2f;
-            if(covered&&!nearHouse&&!fullCharge)continue;
+            bool flagBearer=finalWaveDispatched&&Int(zombie,"ID")==1;
+            if(!flagBearer&&!nearHouse&&(finalWave||covered&&!fullCharge))continue;
             float score=position.x+(covered&&!nearHouse?Screen.width:0);
+            if(flagBearer)score=position.x-2*Screen.width+(covered?-Screen.width*.15f:0);
             if(score>=priority)continue;
             target=zombie;
             point=position;
@@ -352,7 +358,7 @@ public static class GodsPVZGameplayAuditR28
                 var button=Callback("Trigger_PlantSkill","Plant_DetaiPage");
                 if(button!=null) {
                     var icon=UiPoint(button);
-                    bool settled=previousSkillButtonPoint.HasValue&&Vector2.Distance(previousSkillButtonPoint.Value,icon)<2f;
+                    bool settled=previousSkillButtonPoint.HasValue&&Vector2.Distance(previousSkillButtonPoint.Value,icon)<8f;
                     previousSkillButtonPoint=icon;
                     if(!settled)return false;
                     Request(icon,"click the charged plant skill icon");
@@ -387,11 +393,32 @@ public static class GodsPVZGameplayAuditR28
         }
         return false;
     }
+    static void HandleGameLoss(MonoBehaviour board) {
+        if(restartedBoard==Instance(board))return;
+        Screenshot("actual-loss");
+        Event("ACTUAL_GAME_LOSS_OBSERVED",Instance(board),0,0,"Natural loss on attempt "+report.battle_attempts);
+        var retry=Int(Find("Window_Q"),"Q")==3?Callback("Yes","Window_Q"):null;
+        if(!DesktopPlay||report.battle_attempts>=2||retry==null) {
+            Finish(false,"ACTUAL_GAME_LOSS_OBSERVED");
+            return;
+        }
+        restartedBoard=Instance(board);
+        report.battle_attempts++;
+        report.level=-1;
+        report.board_started=false;
+        report.plant_count_increased_after_input=false;
+        plantsBeforePlacement=0;
+        aimedPlant=null;
+        previousSkillButtonPoint=null;
+        tutorialPlantOpened=false;
+        Request(UiPoint(retry),"click the original Restart button after loss");
+        Save();
+    }
     static void Tick() {
         if(!SessionState.GetBool(Active,false)||report==null)return;
         if(DateTime.UtcNow.Ticks-Int64.Parse(SessionState.GetString(Start,"0"))>TimeSpan.FromSeconds(WallLimit).Ticks){Finish(false,"WALL_TIMEOUT_RETAINED");return;}
         if(!EditorApplication.isPlaying)return;
-        try{GodsPVZAttackTraceR28.Capture();Observe();var actualBoard=Find("Board");if(actualBoard!=null&&Bool(actualBoard,"isFailed")){Screenshot("actual-loss");Event("ACTUAL_GAME_LOSS_OBSERVED",Instance(actualBoard),0,0,"Original loss state; no restart or forced resume");Finish(false,"ACTUAL_GAME_LOSS_OBSERVED");return;}if(EditorApplication.timeSinceStartup-lastSave>5)Save();if(InputPending())return;}catch(Exception ex){Log("Gameplay observation/input error: "+ex.Message,ex.ToString(),LogType.Error);Finish(false,"PROBE_OR_INPUT_FAILED");return;}
+        try{GodsPVZAttackTraceR28.Capture();Observe();if(EditorApplication.timeSinceStartup-lastSave>5)Save();if(InputPending())return;var actualBoard=Find("Board");if(actualBoard!=null&&Bool(actualBoard,"isFailed")){HandleGameLoss(actualBoard);return;}}catch(Exception ex){Log("Gameplay observation/input error: "+ex.Message,ex.ToString(),LogType.Error);Finish(false,"PROBE_OR_INPUT_FAILED");return;}
         if(DateTime.UtcNow.Ticks<Int64.Parse(SessionState.GetString(Next,"0")))return;
         int stage=SessionState.GetInt(Stage,0),next=stage+1;string action="";
         try{
