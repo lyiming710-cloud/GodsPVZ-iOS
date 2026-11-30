@@ -58,7 +58,9 @@ ILVerify 10.0.12 用同一 R28 程序集和已有 Unity 引用，检查了旧静
 
 [第七次试玩 46364860707](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/46364860707) 清完 10 波、一次点击领取钱袋，观察到棋盘进入 `isWon`。拾取前实际鼠标世界坐标 Z 为 0。随后 `BoardManager.CreatSettlementScreen` 因已导入的预制体引用为空而中断。源资产保留 `BoardManager.settlementUIControllerPrefab` 到 `SettlementScreen` 组件的引用，初始化现在按依赖顺序重新导入两个资产，桌面测试在开打前检查该引用。
 
-后续仍需在桌面验证赢关和存档重载，以及有代表性的完整对战和技能动画。iPad 上的触屏、Metal、安装和设备音频待真机阶段。
+[桌面通关与读档验收 46368695446](https://github.com/lyiming710-cloud/GodsPVZ-iOS/actions/runs/46368695446) 使用候选 `a001a92d…f4477` 和提交 `4f68b46`。用系统鼠标完成冒险 1-1 选卡、对话、种植、8 次技能释放、10 波战斗和一次钱袋领取。Unity 显示「游戏胜利」和奖励，冒险进度从 1 升至 2，磁盘存档写入 2。全新 Editor 进程通过游戏正常启动读到相同进度。两段 Unity 进程均以 0 退出，运行报告均无异常。原始记录和结算截图保存在 `STARTUP-R28-DESKTOP-UI`。
+
+此次桌面验收覆盖冒险 1-1。其他关卡、技能动画以及 iPad 触屏、Metal、安装和设备音频仍有各自的验证范围。
 
 ## 前次导出实情
 
