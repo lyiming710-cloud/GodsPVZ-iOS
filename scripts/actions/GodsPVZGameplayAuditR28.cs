@@ -100,7 +100,15 @@ public static class GodsPVZGameplayAuditR28
     static GameObject Callback(string name,string owner=null) {
         foreach(var c in Resources.FindObjectsOfTypeAll<MonoBehaviour>().Where(x=>x!=null&&x.gameObject.scene.IsValid()&&x.gameObject.activeInHierarchy)){
             var p=c.GetType().GetProperty("onClick");if(p==null)continue;var ev=p.GetValue(c,null);if(ev==null)continue;var count=ev.GetType().GetMethod("GetPersistentEventCount");if(count==null)continue;
-            int n=(int)count.Invoke(ev,null);for(int i=0;i<n;i++)if((string)ev.GetType().GetMethod("GetPersistentMethodName").Invoke(ev,new object[]{i})==name){var target=ev.GetType().GetMethod("GetPersistentTarget").Invoke(ev,new object[]{i});if(owner==null||(target!=null&&target.GetType().Name==owner))return c.gameObject;}
+            int n=(int)count.Invoke(ev,null);
+            for(int i=0;i<n;i++) {
+                if((string)ev.GetType().GetMethod("GetPersistentMethodName").Invoke(ev,new object[]{i})!=name)continue;
+                var target=ev.GetType().GetMethod("GetPersistentTarget").Invoke(ev,new object[]{i});
+                if(owner!=null&&(target==null||target.GetType().Name!=owner))continue;
+                if(c.transform is RectTransform)return c.gameObject;
+                var graphic=c.GetType().GetProperty("targetGraphic")?.GetValue(c,null)as Component;
+                return graphic==null?c.gameObject:graphic.gameObject;
+            }
         }
         return null;
     }
