@@ -13,8 +13,8 @@ public static partial class GodsPVZGameplayAuditR28
     static double supportNext,supportDeadline;
     static int supportSun,supportUses;
     static MonoBehaviour supportPlant,supportTarget;
-    static float supportTargetHealth;
-    static bool supportSkillVisible,supportStunSeen;
+    static float supportTargetHealth,supportTargetArmor;
+    static bool supportSkillUsed,supportSkillVisible,supportStunSeen;
     static Vector2? supportSkillPoint;
 
     static void SupportAdvance(SupportStep step,double delay=.4) {
@@ -167,7 +167,8 @@ public static partial class GodsPVZGameplayAuditR28
                     if(!report.plant_on_field_observed) {
                         report.plant_on_field_observed=true;
                         RequireObserved("support_plant_placed_on_real_board",Int(supportPlant,"level")==60&&Bool(skill,"unlock"),
-                            "sun "+supportSun+" -> "+F(Read(board,"sunManager"),"sunPoint")+" skill="+F(skill,"name"));
+                            "sun "+supportSun+" -> "+F(Read(board,"sunManager"),"sunPoint")+
+                            " level="+F(supportPlant,"level")+" skill="+F(skill,"name")+" unlocked="+F(skill,"unlock"));
                         Screenshot("support-planted");
                     }
                     if(Int(skill,"chargedLayer")==0)return;
@@ -196,6 +197,7 @@ public static partial class GodsPVZGameplayAuditR28
                         if(!ScreenPoint(aim,out var targetPoint)||targetPoint.x<Screen.width*.15f||targetPoint.x>Screen.width*.9f)continue;
                         supportTarget=z;
                         supportTargetHealth=Number(z,"healthPoint");
+                        supportTargetArmor=Number(z,"armor1Point")+Number(z,"armor2Point");
                         Request(targetPoint,"aim the support sword at a real zombie");
                         SupportAdvance(SupportStep.Effect,0);
                         return;
@@ -203,17 +205,27 @@ public static partial class GodsPVZGameplayAuditR28
                     break;
                 case SupportStep.Effect:
                     if(Int(supportPlant,"numOfSkillBeenUsed")<=supportUses)return;
+                    if(!supportSkillUsed) {
+                        supportSkillUsed=true;
+                        CheckNow("support_skill_activated_from_mouse",true,"casts "+supportUses+" -> "+F(supportPlant,"numOfSkillBeenUsed"));
+                    }
                     var sword=All("PlantAnimationEvent").FirstOrDefault(c=>ReferenceEquals(Read(c,"plant"),supportPlant)&&
                         !c.transform.IsChildOf(supportPlant.transform));
                     if(!supportSkillVisible&&sword!=null) {
                         supportSkillVisible=true;
+                        CheckNow("support_sword_vfx_created",true,sword.gameObject.name);
                         Screenshot("support-sword-effect");
                     }
-                    supportStunSeen|=Live(supportTarget)&&Number(supportTarget,"stiffnessTime")>0;
-                    bool damaged=!Live(supportTarget)||Number(supportTarget,"healthPoint")<supportTargetHealth;
+                    if(!supportStunSeen&&Live(supportTarget)&&Number(supportTarget,"stiffnessTime")>0) {
+                        supportStunSeen=true;
+                        CheckNow("support_sword_stuns_aimed_zombie",true,"stiffness="+F(supportTarget,"stiffnessTime"));
+                    }
+                    float armor=Live(supportTarget)?Number(supportTarget,"armor1Point")+Number(supportTarget,"armor2Point"):0f;
+                    bool damaged=!Live(supportTarget)||Number(supportTarget,"healthPoint")<supportTargetHealth||armor<supportTargetArmor;
                     if(!supportSkillVisible||!supportStunSeen||!damaged)return;
                     CheckNow("support_sword_has_vfx_stun_and_damage",true,
-                        "target health "+supportTargetHealth+" -> "+F(supportTarget,"healthPoint"));
+                        "target health "+supportTargetHealth+" -> "+F(supportTarget,"healthPoint")+
+                        " armor "+supportTargetArmor+" -> "+armor);
                     report.skill_shots++;
                     Screenshot("support-sword-hit");
                     Finish(report.runtime_errors.Count==0,"PAUSE_SUPPORT_USED_IN_LIVE_BATTLE");

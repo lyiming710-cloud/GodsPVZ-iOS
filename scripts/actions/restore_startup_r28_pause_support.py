@@ -1,9 +1,10 @@
-"""Use the original skill rank for the pause-menu Starfruit support card."""
+"""Restore original skill progression for the pause-menu Starfruit support."""
 
 import argparse
 import hashlib
 import json
 from pathlib import Path
+import struct
 
 
 PARENT = "c6b6758db6cfec6375a149bc55e203f75983e378eae5df4f178f6118ef7c2657"
@@ -13,6 +14,8 @@ CALL_SITES = {
     "OptionsMenu_UIController.Start": (0x83FF8 + 12 + 430, "fe 0c 15 00"),
     "OptionsMenu_UIController.LoadSupportCard": (0x84464 + 12 + 97, "fe 0c 06 00"),
 }
+SKILL_COUNT_METHOD = 0x64780
+SKILL_COUNT_OLD_SIZE = 175
 
 
 def restore(parent: bytes) -> bytes:
@@ -23,6 +26,12 @@ def restore(parent: bytes) -> bytes:
         if parent[offset:offset + 9] != bytes.fromhex(original + " 28 3f 02 00 06"):
             raise ValueError(f"Unexpected support initializer in {method}")
         candidate[offset:offset + 4] = bytes.fromhex("1f 09 00 00")
+    # The PC overloads at 0x180375CD0 and 0x180375E00 use the same
+    # stars/skill-ID table. The first reads this.order instead of an argument.
+    code = bytes.fromhex("02 02 7b 61 06 00 04 28 cd 04 00 06 2a")
+    struct.pack_into("<I", candidate, SKILL_COUNT_METHOD + 4, len(code))
+    start = SKILL_COUNT_METHOD + 12
+    candidate[start:start + SKILL_COUNT_OLD_SIZE] = code.ljust(SKILL_COUNT_OLD_SIZE, b"\0")
     return bytes(candidate)
 
 
@@ -38,6 +47,6 @@ if __name__ == "__main__":
     (args.evidence / "r28-pause-support.json").write_text(json.dumps({
         "parent": PARENT,
         "candidate": digest,
-        "methods": list(CALL_SITES),
+        "methods": [*CALL_SITES, "PlantSave.GetSkillNum_Unlocked()"],
     }, indent=2) + "\n", encoding="utf-8")
     print(digest)
