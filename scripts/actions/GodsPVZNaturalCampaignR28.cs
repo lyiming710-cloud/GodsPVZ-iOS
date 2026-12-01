@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -14,6 +14,12 @@ public static partial class GodsPVZGameplayAuditR28
 
     static bool CreateCampaignProfile()
     {
+        if(!report.os_input_calibrated) {
+            if(report.calibration_attempts++>=3)
+                throw new InvalidOperationException("GameView OS-input calibration failed before profile creation");
+            Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate GameView before entering the profile name",click:false);
+            return false;
+        }
         if(CurrentSave()!=null)return true;
         // Reuse the normal new-profile prompt, including the user's text input.
         if(campaignNameStep==0) {
