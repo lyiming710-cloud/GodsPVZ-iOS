@@ -6,11 +6,12 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
-// First-pass rescue on the authored maps, with one declared damage stimulus
+// First-pass rescue on the authored maps, with a declared damage stimulus
 // to reach the box-open transition without rehearsing an entire victory.
 public static partial class GodsPVZGameplayAuditR28
 {
-    static bool RescueAudit => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES")=="rescue_progression";
+    static bool RescueAudit => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES") is
+        "rescue_progression" or "rescue_progression_followup";
     static readonly int[] RescuePlant={3,5,6,7};
     static readonly int[] RescueBoxX={11,7,6,5};
     static readonly int[] RescueBoxY={4,5,3,3};
@@ -21,7 +22,7 @@ public static partial class GodsPVZGameplayAuditR28
     static MonoBehaviour rescueBox,rescuedUnit;
     static (Component Device,float Ice)[] rescueIce;
     static (Component Unit,float Health)[] rescueBlastTargets;
-    static int rescueSunBefore,rescueCharge,rescueSkillUses;
+    static int rescueSunBefore,rescueCharge,rescueSkillUses,rescueSkillClicks;
     static bool rescueWasOngoing,rescueWasSuper;
     static float rescueBoardTime;
 
@@ -110,7 +111,7 @@ public static partial class GodsPVZGameplayAuditR28
                 Number(fire,"healthPoint")>0,"box ice="+F(rescueBox,"icePoint")+" campfire="+Instance(fire));
         }
         if(rescueLevel==3) {
-            var tnt=RescueDevice(6,4,4);
+            var tnt=RescueDevice(6,8,4);
             rescueBlastTargets=All("Device").Cast<Component>().Concat(All("Zombie"))
                 .Where(t=>t!=tnt&&Number(t,"healthPoint")>0&&Vector2.Distance(t.transform.position,tnt.transform.position)<500f)
                 .Select(t=>(t,Number(t,"healthPoint"))).ToArray();
@@ -250,7 +251,18 @@ public static partial class GodsPVZGameplayAuditR28
                         Screenshot("rescue-"+rescueLevel+"-planted");
                     }
                     var skill=Read(rescuedUnit,"skill");
-                    if(skill==null||!Bool(skill,"unlock")||Bool(rescuedUnit,"skillOngoing"))return;
+                    if(skill==null||!Bool(skill,"unlock"))return;
+                    if(Int(skill,"ChargeType")==3) {
+                        var buffs=Read(rescuedUnit,"buffManager");
+                        var armor=Call(buffs,"FindStatsIncreased","Arm");
+                        var defense=Call(buffs,"FindStatsIncreased","Def");
+                        RequireObserved("rescued_plant_passive_skill_applies_armor_and_defense",
+                            Live(armor)&&Live(defense)&&Bool(rescuedUnit,"skillOngoing"),
+                            "ID "+rescuePlant+" armor="+F(armor,"value")+" defense="+F(defense,"value"));
+                        FinishRescue();
+                        return;
+                    }
+                    if(Bool(rescuedUnit,"skillOngoing"))return;
                     rescueCharge=Int(skill,"chargedLayer");
                     if(rescueCharge<1&&Int(skill,"ChargeType")!=3)return;
                     rescueWasOngoing=Bool(rescuedUnit,"skillOngoing");
@@ -263,8 +275,13 @@ public static partial class GodsPVZGameplayAuditR28
                     }
                     var button=Callback("Trigger_PlantSkill","Plant_DetaiPage");
                     if(button==null)return;
-                    Request(UiPoint(button),"press the rescued plant's skill button");
-                    RescueAdvance(RescueStep.ObserveSkill);
+                    var icon=UiPoint(button);
+                    bool settled=previousSkillButtonPoint.HasValue&&Vector2.Distance(icon,previousSkillButtonPoint.Value)<2f;
+                    previousSkillButtonPoint=icon;
+                    if(!settled)return;
+                    rescueSkillClicks++;
+                    Request(icon,"press the rescued plant's skill button");
+                    RescueAdvance(RescueStep.ObserveSkill,1.0);
                     break;
                 case RescueStep.ObserveSkill:
                     var activeSkill=Read(rescuedUnit,"skill");
@@ -278,14 +295,15 @@ public static partial class GodsPVZGameplayAuditR28
                     int layers=Int(activeSkill,"chargedLayer");
                     bool ongoing=Bool(rescuedUnit,"skillOngoing"),super=Bool(rescuedUnit,"supperHit");
                     int uses=Int(rescuedUnit,"numOfSkillBeenUsed");
-                    if(uses<=rescueSkillUses&&layers>=rescueCharge&&ongoing==rescueWasOngoing&&super==rescueWasSuper)return;
+                    if(uses<=rescueSkillUses&&layers>=rescueCharge&&ongoing==rescueWasOngoing&&super==rescueWasSuper) {
+                        if(rescueSkillClicks<3) { RescueAdvance(RescueStep.UseSkill);return; }
+                        throw new InvalidOperationException("The charged skill did not commit after three clicks on the settled icon");
+                    }
                     CheckNow("rescued_plant_skill_commits_after_actual_input",true,
                         "ID "+rescuePlant+" skill="+F(activeSkill,"ID")+" layers "+rescueCharge+" -> "+layers+
                         " uses "+rescueSkillUses+" -> "+uses+" ongoing="+ongoing+" super="+super);
                     report.skill_shots++;
-                    Screenshot("rescue-"+rescueLevel+"-skill");
-                    bool pass=report.runtime_errors.Count==0&&report.checks.Where(c=>!c.name.StartsWith("os_click_observed_")).All(c=>c.pass);
-                    Finish(pass,pass?"RESCUE_MID_LEVEL_CHAIN_OBSERVED":"RESCUE_MECHANISM_ISSUES_RETAINED");
+                    FinishRescue();
                     break;
             }
         } catch(Exception ex) {
@@ -295,5 +313,10 @@ public static partial class GodsPVZGameplayAuditR28
             Screenshot("rescue-"+rescueLevel+"-stopped");
             Finish(false,"RESCUE_ISSUES_RETAINED");
         }
+    }
+    static void FinishRescue() {
+        Screenshot("rescue-"+rescueLevel+"-skill");
+        bool pass=report.runtime_errors.Count==0&&report.checks.Where(c=>!c.name.StartsWith("os_click_observed_")).All(c=>c.pass);
+        Finish(pass,pass?"RESCUE_MID_LEVEL_CHAIN_OBSERVED":"RESCUE_MECHANISM_ISSUES_RETAINED");
     }
 }

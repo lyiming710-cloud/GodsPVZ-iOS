@@ -395,7 +395,8 @@ jobs:
           python3 scripts/actions/restore_startup_r28_mouse_plane.py --project "$PROJECT" --evidence "$OUT/evidence"
           python3 scripts/actions/restore_startup_r28_card_portrait.py --project "$PROJECT" --evidence "$OUT/evidence"
           python3 scripts/actions/restore_startup_r28_menu_methods.py --project "$PROJECT" --evidence "$OUT/evidence"
-          DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_plant_stats.py --project "$PROJECT" --evidence "$OUT/evidence")"
+          python3 scripts/actions/restore_startup_r28_plant_stats.py --project "$PROJECT" --evidence "$OUT/evidence"
+          DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_plant_parameters.py --project "$PROJECT" --evidence "$OUT/evidence")"
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
           cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZRescueAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
         fi
@@ -467,8 +468,10 @@ jobs:
         PROJECT="$(cat "$OUT/project-path.txt")"
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
         result=0
-        if [ "$GODSPVZ_MENU_CASES" = rescue_progression ]; then
-          for level in 1 2 3 4; do
+        if [[ "$GODSPVZ_MENU_CASES" = rescue_progression* ]]; then
+          levels="1 2 3 4"
+          if [ "$GODSPVZ_MENU_CASES" = rescue_progression_followup ]; then levels="1 3 4"; fi
+          for level in $levels; do
             export GODSPVZ_RESCUE_LEVEL="$level"
             run="$OUT/desktop-rescue-$level"
             xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$run" || result=$?
