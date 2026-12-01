@@ -296,7 +296,7 @@ public static partial class GodsPVZGameplayAuditR28
             if(kind=="Plant"&&row.active&&Bool(c,"isOnField")) {
                 report.plant_on_field_observed=true;
                 if(!report.plant_instances_observed.Contains(row.instance))report.plant_instances_observed.Add(row.instance);
-                if(FollowupPlay&&!report.planted_plant_ids.Contains(row.ID))report.planted_plant_ids.Add(row.ID);
+                if((FollowupPlay||NaturalCampaign)&&Bool(c,"isOnField")&&!report.planted_plant_ids.Contains(row.ID))report.planted_plant_ids.Add(row.ID);
                 if(FollowupPlay&&row.target_zombie!=0)report.plant_aiming_seen=true;
             }
             var origin=Read(c,"origin_Plant")as Component;
@@ -308,7 +308,7 @@ public static partial class GodsPVZGameplayAuditR28
                 string detail="damage.sourcePlant="+damageSource+" origin_Plant="+row.source_plant+
                     " projectileID="+row.ID+" damagePoint="+F(d,"damagePoint");
                 Event("PLANT_SOURCED_PROJECTILE_OBSERVED",row.instance,row.source_plant,0,detail);
-                if(FollowupPlay&&Int(origin,"ID")==4&&ScreenPoint(pos,out var shotPoint))
+                if((FollowupPlay||NaturalCampaign)&&Int(origin,"ID")==4&&ScreenPoint(pos,out var shotPoint))
                     VisualFrame("potatomortar-shot",row.instance,row.source_plant,0,detail+" screen="+shotPoint);
             }
             UnitRow old;if(lastUnits.TryGetValue(row.instance,out old)){
@@ -386,7 +386,8 @@ public static partial class GodsPVZGameplayAuditR28
                 DesktopPlay?"REAL_UNITY_ADVENTURE_PLAYTHROUGH_WITH_OS_MOUSE_INPUT":
                 FollowupPlay?"REAL_UNITY_RESTORED_PROFILE_NEXT_LEVEL_PLAY":
                 ReloadSave?"REAL_UNITY_RESTART_AND_SAVE_RELOAD":"REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
-            report.entry_route=DesktopMenu?"Original main menu; disposable test profile with unlocked content and progression materials":
+            report.entry_route=NaturalCampaign?"New profile and normal Adventure entry by physical UI input; each previous level completed on the same profile":
+                DesktopMenu?"Original main menu; disposable test profile with unlocked content and progression materials":
                 ReloadSave?"Existing profile loaded by game startup":"Live main menu and Adventure screen buttons; fresh save via the game's save API";
             report.level_name="";report.original_config_sha256="";report.level=-1;
             report.configured_zombie_types=report.configured_flags=report.configured_waves=report.configured_sun=-1;
@@ -558,6 +559,12 @@ public static partial class GodsPVZGameplayAuditR28
     }
     static bool PlayBattleTurn(MonoBehaviour board) {
         if(board==null)return false;
+        if(report.level<0&&NaturalCampaign) {
+            RequireObserved("campaign_board_matches_normal_unlock",Int(board,"level")==CampaignLevel,"board="+F(board,"level")+" unlocked="+CampaignLevel);
+            var manager=Read(board,"enemyManager");
+            report.configured_flags=Int(manager,"flagsNum");
+            report.configured_waves=Int(manager,"wavesNum");
+        }
         if(report.level<0&&Int(board,"level")==1) {
             var enemy=Read(board,"enemyManager");
             RequireObserved("first_adventure_wave_timer_from_original_prefab",
@@ -603,7 +610,11 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(skillOwner!=null) {
             var target=SkillTarget(skillOwner,out var aimPoint);
-            if(target==null)return false;
+            if(target==null) {
+                if(!NaturalCampaign||CampaignLevel==1)return false;
+                Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel aiming after losing the visible target",mouseButton:1);
+                return true;
+            }
             if(VisualCount("skill-aim")<2) {
                 if(FollowupPlay&&!skillAimMoveRequested) {
                     Request(aimPoint,"move the visible skill reticle onto zombie "+Instance(target),click:false);
@@ -619,6 +630,7 @@ public static partial class GodsPVZGameplayAuditR28
             return true;
         }
         if(CompletePlantHand(mouse)) {
+            if(NaturalCampaign&&CampaignLevel>1)return PlaceCampaignPlant(board,mouse);
             plantsBeforePlacement=OnFieldCount();
             report.planting_attempts++;
             Request(PlantingPoint(),"plant the selected card in a legal grass cell");
@@ -644,7 +656,7 @@ public static partial class GodsPVZGameplayAuditR28
         }
         previousSkillButtonPoint=null;
         var charged=plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&Int(Read(p,"skill"),"chargedLayer")>0&&!Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
-        if(plants.Length>0&&(!tutorialPlantOpened||charged!=null)) {
+        if(plants.Length>0&&(charged!=null||(!tutorialPlantOpened&&(!NaturalCampaign||CampaignLevel==1)))) {
             var plant=charged??plants[0];
             if(RequestWorld(plant.transform.position,"inspect the planted unit")) {
                 tutorialPlantOpened=true;
@@ -659,6 +671,7 @@ public static partial class GodsPVZGameplayAuditR28
                 return true;
             }
         }
+        if(NaturalCampaign&&CampaignLevel>1)return BuyCampaignPlant(board,plants);
         if(FollowupPlay||plants.Length==0) {
             var card=CardOnBank(FollowupPlay?new HashSet<int>(report.planted_plant_ids):null);
             if(card==null||!BankPoint(card,out var point,out _))return false;
@@ -716,16 +729,26 @@ public static partial class GodsPVZGameplayAuditR28
                 report.saved_progress_reloaded=true;
                 if(FollowupPlay){next=20;break;}
                 Finish(report.runtime_errors.Count==0,"DESKTOP_SAVE_RELOAD_COMPLETE");return;
+            case 0 when NaturalCampaign:
+                action="Create or reload a normal campaign profile using the main menu";
+                if(CreateCampaignProfile())next=20;
+                else next=0;
+                break;
             case 0:action="Use existing game save; create a normal new player only if fresh CI has none";object saves=Read(Lawn(),"savesManager");if(Read(saves,"playerSave")==null){var popup=Find("Window_I");if(popup!=null&&(Int(popup,"I")==1||Int(popup,"I")==2)){Call(popup,"Input","R21-Complex-CI");Call(popup,"Yes");}else Call(saves,"CreateNewPlayerSave","R21-Complex-CI");}CheckNow("actual_game_player_save_exists",Read(saves,"playerSave")!=null,"No unlock, inventory or combat fields assigned");if(DesktopUi)next=20;break;
             case 1:action="Enter original existing complex Adventure 19 using public normal level loader";var enter=TypeNamed("GlobalStaticVars").GetMethods(BindingFlags.Public|BindingFlags.Static).Single(m=>m.Name=="EnterBoard"&&m.GetParameters().Length==3);var ct=enter.GetParameters()[0].ParameterType;enter.Invoke(null,new object[]{Enum.Parse(ct,"Adventure"),19,null});break;
             case 2:action="Open seed selection from the live preparation scene";var prep=Find("PrepareUIController");if(prep==null){next=2;break;}if(DesktopUi)Click("SeedChoose","PrepareUIController","open seed selection");else Call(prep,"SeedChoose");Screenshot("selection");break;
             case 3:action="Calibrate external OS mouse against actual Unity Input.mousePosition";if(!report.os_input_calibrated){if(report.calibration_attempts++>=3)throw new InvalidOperationException("GameView OS-input calibration failed");Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate actual GameView",false);next=3;}break;
-            case 4:action="Actual OS click on available normal seed-selection card";var chosen=ChosenCard();if(chosen==null)throw new InvalidOperationException("No actual seed-selection card");ChooseCardWithMouse(chosen);break;
+            case 4:action="Actual OS click on available normal seed-selection card";var chosen=NaturalCampaign?NextCampaignSeed():ChosenCard();if(chosen==null)throw new InvalidOperationException("No actual seed-selection card");ChooseCardWithMouse(chosen);break;
             case 5:
                 action="Observe seed selection and confirm the loadout";
                 var selected=All("Card_Choose").FirstOrDefault(c=>c.GetInstanceID()==report.selected_card_instance);
                 report.selected_after_os_input=selected!=null&&Bool(selected,"isChosen");
                 RequireObserved("plant_selected_by_os_input",report.selected_after_os_input,"plantID="+report.selected_plant_id);
+                if(NaturalCampaign) {
+                    report.chosen_plant_ids.Add(report.selected_plant_id);
+                    var extra=NextCampaignSeed();
+                    if(extra!=null){ChooseCardWithMouse(extra);next=5;break;}
+                }
                 if(FollowupPlay) {
                     report.chosen_plant_ids.Add(report.selected_plant_id);
                     if(report.chosen_plant_ids.Count==1) {
@@ -750,7 +773,7 @@ public static partial class GodsPVZGameplayAuditR28
             case 11:action="Continue actual complex level observation and normal affordable OS planting";ObserveBank();var board=Find("Board");if(board==null)throw new InvalidOperationException("Board disappeared during combat");if(!Bool(board,"isFinished")&&report.observed_game_seconds<150){next=11;if(report.plant_count_increased_after_input&&report.planting_attempts<6&&CardOnBank()!=null&&!CompletePlantHand(Find("MouseManager"))){next=8;Event("NORMAL_READY_AFFORDABLE_CARD_RETRY",Instance(board),0,0,"Waited for original Ready state and actual sun balance; next action is OS input");}break;}Screenshot("final");CheckNow("multiple_complex_zombie_types_observed",report.active_zombie_types_observed.Count>=3,"active_types="+String.Join(",",report.active_zombie_types_observed));Event("PLANT_PROJECTILE_COUNT_OBSERVATION",0,0,0,"count="+report.projectiles_with_live_plant_source+"; original sniper damage is direct, so no projectile is required for this selected plant");Finish(true,"COLLECTED_REQUIRES_TRAJECTORY_AND_DAMAGE_REVIEW");return;
             case 20:
                 action="Calibrate GameView mouse input on the main menu";
-                if(!report.os_input_calibrated){if(report.calibration_attempts++>=3)throw new InvalidOperationException("GameView OS-input calibration failed");Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate main menu GameView",false);next=20;}else if(FollowupPlay){next=28;}else if(DesktopPlay){var profile=CurrentSave();report.save_level_before=Int(profile,"adventureLevel");report.player_name=F(profile,"playerName");}break;
+                if(!report.os_input_calibrated){if(report.calibration_attempts++>=3)throw new InvalidOperationException("GameView OS-input calibration failed");Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate main menu GameView",false);next=20;}else if(NaturalCampaign){ReadCampaignEntry();next=28;}else if(FollowupPlay){next=28;}else if(DesktopPlay){var profile=CurrentSave();report.save_level_before=Int(profile,"adventureLevel");report.player_name=F(profile,"playerName");}break;
             case 21:action="Click Almanac on MainMenu";Click("AlmanacOnclick","MainUIController","open almanac");break;
             case 22:action="Click the plant almanac section";Click("OpenPlantHome","AlmanacUIController","open plant almanac");break;
             case 23:
@@ -844,6 +867,7 @@ public static partial class GodsPVZGameplayAuditR28
                 report.disk_save_level=DiskSaveLevel(report.player_name);
                 RequireObserved("natural_win_and_saved_adventure_progress",report.whole_level_completed&&report.plant_count_increased_after_input&&report.save_level_after==report.save_level_before+1&&report.disk_save_level==report.save_level_after,"won="+report.whole_level_completed+" planted="+report.plant_count_increased_after_input+" progress="+report.save_level_before+" -> "+report.save_level_after+" disk="+report.disk_save_level);
                 bool won=report.checks.All(c=>c.pass)&&report.runtime_errors.Count==0;
+                if(won&&NaturalCampaign)SaveCampaignCheckpoint();
                 Finish(won,won?"DESKTOP_ADVENTURE_WON_AND_SAVED":"DESKTOP_ADVENTURE_COMPLETED_WITH_ERRORS");return;
             default:throw new InvalidOperationException("Unexpected gameplay stage");
             }
