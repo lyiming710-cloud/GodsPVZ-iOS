@@ -1,4 +1,4 @@
-"""Restore original Starfruit skill progression and combat state changes."""
+"""Restore Starfruit support and original defaults for the linked almanac."""
 
 import argparse
 import hashlib
@@ -25,6 +25,10 @@ SKILL_STATE_BODIES = {
         "02 22 0a d7 a3 3c 7d cb 04 00 04 02 17 7d c3 04 00 04 02 17 7d c4 04 00 04 2a"),
     "SkillManager.End150": (0x697CC, 15, "02 16 7d c3 04 00 04 02 16 7d c4 04 00 04 2a"),
 }
+# The original 0x180394035 word store initializes both mooksCheck and
+# eliteCheck before setting bossCheck at 0x18039403E.
+ZOMBIE_FILTER_METHOD = 0x78DE4
+ZOMBIE_FILTER_OLD_SIZE = 59
 
 
 def replace_body(candidate, offset, capacity, code):
@@ -47,6 +51,14 @@ def restore(parent: bytes) -> bytes:
     replace_body(candidate, SKILL_COUNT_METHOD, SKILL_COUNT_OLD_SIZE, code)
     for offset, capacity, body in SKILL_STATE_BODIES.values():
         replace_body(candidate, offset, capacity, bytes.fromhex(body))
+    code = bytes.fromhex(
+        "02 73 7c 02 00 0a 7d 5d 07 00 04 "   # zombieWindowList = new List
+        "02 17 7d 64 07 00 04 "                # mooksCheck = true
+        "02 17 7d 65 07 00 04 "                # eliteCheck = true
+        "02 17 7d 66 07 00 04 "                # bossCheck = true
+        "02 28 14 00 00 0a 2a"                 # MonoBehaviour constructor
+    )
+    replace_body(candidate, ZOMBIE_FILTER_METHOD, ZOMBIE_FILTER_OLD_SIZE, code)
     return bytes(candidate)
 
 
@@ -62,6 +74,6 @@ if __name__ == "__main__":
     (args.evidence / "r28-pause-support.json").write_text(json.dumps({
         "parent": PARENT,
         "candidate": digest,
-        "methods": [*CALL_SITES, "PlantSave.GetSkillNum_Unlocked()", *SKILL_STATE_BODIES],
+        "methods": [*CALL_SITES, "PlantSave.GetSkillNum_Unlocked()", *SKILL_STATE_BODIES, "Almanac_ZombieHome..ctor()"],
     }, indent=2) + "\n", encoding="utf-8")
     print(digest)
