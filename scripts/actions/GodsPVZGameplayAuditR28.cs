@@ -121,9 +121,9 @@ public static partial class GodsPVZGameplayAuditR28
         }
         return null;
     }
-    static void Request(Vector2 screen,string context,bool click=true,int mouseButton=0,int scroll=0,string text=null) {
+    static void Request(Vector2 screen,string context,bool click=true,int mouseButton=0,int scroll=0,string text=null,bool skillKey=false) {
         if(pending!=null)throw new InvalidOperationException("Input already pending");Vector2 desktop=Desktop(screen);if(screen.x<0||screen.y<0||screen.x>=Screen.width||screen.y>=Screen.height)throw new InvalidOperationException("Target outside rendered GameView: "+screen);
-        string kind=text!=null?"type":scroll!=0?"scroll":click?"click":"move";
+        string kind=skillKey?"skill_key":text!=null?"type":scroll!=0?"scroll":click?"click":"move";
         pending=new InputRequest{sequence=++report.last_input_sequence,x=Mathf.RoundToInt(desktop.x),y=Mathf.RoundToInt(desktop.y),expected_screen_x=screen.x,expected_screen_y=screen.y,context=context,kind=kind,mouse_button=mouseButton,scroll=scroll,text=text,frame=Time.frameCount,utc=DateTime.UtcNow.ToString("o")};
         pendingObservation=new InputObservation{sequence=pending.sequence,context=context,kind=pending.kind,mouse_button=mouseButton,wanted_x=screen.x,wanted_y=screen.y};pressedFrame=-1;File.WriteAllText(Path.Combine(Folder,"INPUT-REQUEST.json"),JsonUtility.ToJson(pending,true));Save();
     }
@@ -131,7 +131,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(pending==null)return false;string ackPath=Path.Combine(Folder,"INPUT-ACK.json");InputAck ack=null;if(File.Exists(ackPath)){try{ack=JsonUtility.FromJson<InputAck>(File.ReadAllText(ackPath));}catch(IOException){return true;}catch(ArgumentException){return true;}}
         if(ack==null||ack.sequence!=pending.sequence)return true;
         Vector3 mouse=Input.mousePosition;pendingObservation.observed_x=mouse.x;pendingObservation.observed_y=mouse.y;pendingObservation.coordinate_match=Vector2.Distance(new Vector2(mouse.x,mouse.y),new Vector2(pending.expected_screen_x,pending.expected_screen_y))<=4;
-        bool buttonDown=Input.GetMouseButton(pending.mouse_button);
+        bool buttonDown=pending.kind=="skill_key"?Input.GetKey(KeyCode.F):Input.GetMouseButton(pending.mouse_button);
         if(buttonDown) {
             pendingObservation.button_seen=true;
             if(pressedFrame<0) {
@@ -146,7 +146,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(ack.phase=="pressed"&&pressedFrame>=0&&Time.frameCount>=pressedFrame+2)File.WriteAllText(Path.Combine(Folder,"INPUT-RELEASE-"+pending.sequence+".txt"),"Actual Unity mouse button observed for at least two frames\n");
         if(ack.phase!="complete")return true;
         // Wait for the real player loop to process release and its UI click.
-        if(pending.kind=="click"&&pressedFrame>=0&&(Time.frameCount<pressedFrame+4||buttonDown))return true;
+        if((pending.kind=="click"||pending.kind=="skill_key")&&pressedFrame>=0&&(Time.frameCount<pressedFrame+4||buttonDown))return true;
         if(ack.exit_code!=0)throw new InvalidOperationException("OS input driver failed: "+ack.detail);
         pendingObservation.completed_frame=Time.frameCount;report.input_observations.Add(pendingObservation);
         if(pending.kind=="move"){

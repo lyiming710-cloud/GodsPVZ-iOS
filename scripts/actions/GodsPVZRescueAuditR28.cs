@@ -11,12 +11,13 @@ using UnityEngine;
 public static partial class GodsPVZGameplayAuditR28
 {
     static bool RescueAudit => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES") is
-        "rescue_progression" or "rescue_progression_followup" or "rescue_progression_natural";
+        "rescue_progression" or "rescue_progression_followup" or "rescue_progression_natural" or "rescue_progression_skills";
     static bool RescueNatural => Environment.GetEnvironmentVariable("GODSPVZ_RESCUE_MODE")=="natural";
+    static bool RescueSkillDiagnostic => Environment.GetEnvironmentVariable("GODSPVZ_RESCUE_MODE")=="skill";
     static readonly int[] RescuePlant={3,5,6,7};
     static readonly int[] RescueBoxX={11,7,6,5};
     static readonly int[] RescueBoxY={4,5,3,3};
-    enum RescueStep { Enter, Choose, Confirm, Start, AwaitBattle, Mechanism, BreakBox, PlayToGift, Award, TakeCard, Place, UseSkill, ObserveSkill }
+    enum RescueStep { Enter, Choose, Confirm, Start, AwaitBattle, Mechanism, BreakBox, PlayToGift, Award, TakeCard, Place, UseSkill, ObserveSkill, ObserveEffect }
     static RescueStep rescueStep;
     static int rescueLevel,rescuePlant,rescueInputRetries,rescueFrame;
     static double rescueNext,rescueDeadline;
@@ -25,6 +26,7 @@ public static partial class GodsPVZGameplayAuditR28
     static (Component Unit,float Health)[] rescueBlastTargets;
     static int rescueSunBefore,rescueCharge,rescueSkillUses,rescueSkillClicks;
     static int rescueStarterPlacements;
+    static int rescueSunClicks;
     static bool rescueWasOngoing,rescueWasSuper,rescueStarterObserved;
     static float rescueBoardTime;
 
@@ -65,6 +67,8 @@ public static partial class GodsPVZGameplayAuditR28
         report.limits.Add("A disposable profile starts just after the authored adventure prerequisite. The chosen rescue stage has never been cleared and its plant is absent from the save.");
         if(!RescueNatural)
             report.limits.Add("A controlled Damage input can open the actual gift. The player loop, animation events, reward, card state and skills run in the game.");
+        if(RescueSkillDiagnostic)
+            report.limits.Add("For skill isolation, the test can supply one elapsed interval to the existing charge method or invoke the pickup callback on live sun. Both stimuli are reported.");
         var prompt=Find("Window_I");
         if(prompt!=null) { Call(prompt,"Input",report.player_name);Call(prompt,"Yes"); }
         else Call(MenuSaves(),"CreateNewPlayerSave",report.player_name);
@@ -260,8 +264,18 @@ public static partial class GodsPVZGameplayAuditR28
                     var awarded=RescueCard(rescuePlant);
                     if(Int(awarded,"cardState")!=2) {
                         var sun=Read(Read(board,"sunManager"),"suns") as IList;
-                        if(sun!=null)foreach(var s in sun.OfType<Component>())
-                            if(Visible(s)&&Int(s,"movementTracks")!=4&&RequestWorld(s.transform.position,"collect live sun for rescued plant"))return;
+                        if(sun!=null)foreach(var s in sun.OfType<Component>()) {
+                            if(!Visible(s)||Int(s,"movementTracks")==4)continue;
+                            if(RescueSkillDiagnostic&&rescueSunClicks>=2) {
+                                Event("CONTROLLED_LIVE_SUN_PICKUP_CALLBACK",Instance(s),0,0,"value="+F(s,"value"));
+                                Call(s,"Click",Find("MouseManager"));
+                                return;
+                            }
+                            if(RequestWorld(s.transform.position,"collect live sun for rescued plant")) {
+                                rescueSunClicks++;
+                                return;
+                            }
+                        }
                         return;
                     }
                     if(!BankPoint(awarded,out var cardPoint,out var cardDetail))
@@ -313,6 +327,12 @@ public static partial class GodsPVZGameplayAuditR28
                         return;
                     }
                     if(Bool(rescuedUnit,"skillOngoing"))return;
+                    if(RescueSkillDiagnostic&&rescueLevel==3&&Int(skill,"chargedLayer")==0) {
+                        float elapsed=Number(skill,"maxChargeTicking")-Number(skill,"chargeTicking")+.1f;
+                        Call(rescuedUnit,"SkillTryCharging",elapsed);
+                        RequireObserved("controlled_elapsed_interval_reaches_normal_charge_transition",
+                            Int(skill,"chargedLayer")>0,"elapsed input="+elapsed);
+                    }
                     rescueCharge=Int(skill,"chargedLayer");
                     if(rescueCharge<1&&Int(skill,"ChargeType")!=3)return;
                     rescueWasOngoing=Bool(rescuedUnit,"skillOngoing");
@@ -330,8 +350,9 @@ public static partial class GodsPVZGameplayAuditR28
                     previousSkillButtonPoint=icon;
                     if(!settled)return;
                     rescueSkillClicks++;
-                    Request(icon,"press the rescued plant's skill button");
-                    RescueAdvance(RescueStep.ObserveSkill,1.0);
+                    bool key=RescueSkillDiagnostic&&rescueSkillClicks==3;
+                    Request(icon,key?"press the original F skill shortcut":"press the rescued plant's skill button",skillKey:key);
+                    RescueAdvance(RescueStep.ObserveSkill,rescueLevel==3?.25:1.0);
                     break;
                 case RescueStep.ObserveSkill:
                     var activeSkill=Read(rescuedUnit,"skill");
@@ -347,12 +368,29 @@ public static partial class GodsPVZGameplayAuditR28
                     int uses=Int(rescuedUnit,"numOfSkillBeenUsed");
                     if(uses<=rescueSkillUses&&layers>=rescueCharge&&ongoing==rescueWasOngoing&&super==rescueWasSuper) {
                         if(rescueSkillClicks<3) { RescueAdvance(RescueStep.UseSkill);return; }
-                        throw new InvalidOperationException("The charged skill did not commit after three clicks on the settled icon");
+                        throw new InvalidOperationException("The charged skill did not commit after three inputs on the settled detail page");
                     }
                     CheckNow("rescued_plant_skill_commits_after_actual_input",true,
                         "ID "+rescuePlant+" skill="+F(activeSkill,"ID")+" layers "+rescueCharge+" -> "+layers+
                         " uses "+rescueSkillUses+" -> "+uses+" ongoing="+ongoing+" super="+super);
                     report.skill_shots++;
+                    if(RescueSkillDiagnostic) { RescueAdvance(RescueStep.ObserveEffect);return; }
+                    FinishRescue();
+                    break;
+                case RescueStep.ObserveEffect:
+                    if(rescueLevel==3) {
+                        var buffs=Read(rescuedUnit,"buffManager");
+                        float attack=Convert.ToSingle(Call(buffs,"GetIncrement",1f,"Atk"),CultureInfo.InvariantCulture);
+                        float speed=Convert.ToSingle(Call(buffs,"GetIncrement",1f,"As"),CultureInfo.InvariantCulture);
+                        if(attack<=0||speed<=0)return;
+                        CheckNow("chomper_skill_changes_attack_and_speed",true,"attack increment="+attack+" speed increment="+speed);
+                    } else {
+                        var arrows=All("Projectile").Where(p=>Int(p,"ID")==25&&
+                            ReferenceEquals(Read(p,"origin_Plant"),rescuedUnit)&&Read(p,"damage")!=null&&
+                            Number(Read(p,"damage"),"penetrationVigour")>=40f).ToArray();
+                        if(arrows.Length<2)return;
+                        CheckNow("crossbow_skill_fires_two_powered_bolts",true,"powered arrows="+arrows.Length);
+                    }
                     FinishRescue();
                     break;
             }

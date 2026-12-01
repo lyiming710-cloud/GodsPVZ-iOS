@@ -104,22 +104,26 @@ def main():
                     time.sleep(.1)
                     continue
                 last_sequence = request['sequence']
-                assert request['kind'] in ('move', 'click', 'scroll', 'type')
+                assert request['kind'] in ('move', 'click', 'scroll', 'type', 'skill_key')
                 assert 0 <= request['x'] < 1600 and 0 <= request['y'] < 1000
                 # A click can reuse the previous coordinates. Waiting for a
                 # motion event in that case hangs; Unity observes the input below.
                 xdo('mousemove', request['x'], request['y'])
-                if request['kind'] == 'click':
-                    x_button = {0: 1, 1: 3}[request['mouse_button']]
-                    xdo('mousedown', x_button)
+                if request['kind'] in ('click', 'skill_key'):
+                    if request['kind'] == 'skill_key':
+                        down, up, control = 'keydown', 'keyup', 'f'
+                    else:
+                        down, up = 'mousedown', 'mouseup'
+                        control = {0: 1, 1: 3}[request['mouse_button']]
+                    xdo(down, control)
                     atomic_json(output / 'INPUT-ACK.json', dict(
                         sequence=last_sequence, phase='pressed', exit_code=0,
-                        detail='XTest mouse button held until actual Unity observes two frames'))
+                        detail='XTest input held until actual Unity observes two frames'))
                     release = output / f'INPUT-RELEASE-{last_sequence}.txt'
                     held = time.monotonic()
                     while not release.exists() and process.poll() is None and time.monotonic() - held < 6:
                         time.sleep(.05)
-                    xdo('mouseup', x_button)
+                    xdo(up, control)
                     detail = 'UNITY_OBSERVED_RELEASE' if release.exists() else 'HOST_SIX_SECOND_SAFETY_RELEASE_NOT_INPUT_ACCEPTANCE'
                 elif request['kind'] == 'scroll':
                     scroll = request['scroll']
