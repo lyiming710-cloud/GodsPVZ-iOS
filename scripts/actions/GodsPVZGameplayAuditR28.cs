@@ -697,6 +697,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(DateTime.UtcNow.Ticks-Int64.Parse(SessionState.GetString(Start,"0"))>TimeSpan.FromSeconds(WallLimit).Ticks){Finish(false,"WALL_TIMEOUT_RETAINED");return;}
         if(!EditorApplication.isPlaying)return;
         if(RescueAudit){TickRescue();return;}
+        if(PauseSupportAudit){TickPauseSupport();return;}
         if(DesktopMenu){TickMenu();return;}
         try{GodsPVZAttackTraceR28.Capture();Observe();if(EditorApplication.timeSinceStartup-lastSave>5)Save();if(InputPending())return;var actualBoard=Find("Board");if(actualBoard!=null&&Bool(actualBoard,"isFailed")){HandleGameLoss(actualBoard);return;}}catch(Exception ex){Log("Gameplay observation/input error: "+ex.Message,ex.ToString(),LogType.Error);Finish(false,"PROBE_OR_INPUT_FAILED");return;}
         if(DateTime.UtcNow.Ticks<Int64.Parse(SessionState.GetString(Next,"0")))return;

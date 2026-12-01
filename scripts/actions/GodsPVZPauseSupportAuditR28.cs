@@ -1,0 +1,230 @@
+using System;
+using System.Collections;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+public static partial class GodsPVZGameplayAuditR28
+{
+    const int SwordSupportId=49;
+    static bool PauseSupportAudit => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES")=="pause_sword_support";
+    enum SupportStep { Enter, Choose, Confirm, Start, Battle, Pause, Help, Claim, Claimed, Resume, TakeCard, Plant, Inspect, Aim, Target, Effect }
+    static SupportStep supportStep;
+    static double supportNext,supportDeadline;
+    static int supportSun,supportUses;
+    static MonoBehaviour supportPlant,supportTarget;
+    static float supportTargetHealth;
+    static bool supportSkillVisible,supportStunSeen;
+    static Vector2? supportSkillPoint;
+
+    static void SupportAdvance(SupportStep step,double delay=.4) {
+        supportStep=step;
+        supportNext=EditorApplication.timeSinceStartup+delay;
+        supportDeadline=supportNext+120;
+        Save();
+    }
+
+    static void StartSupportBoard() {
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||CurrentSave()!=null)
+            throw new InvalidOperationException("Expected a fresh disposable Actions game save");
+        report.scope="REAL_UNITY_PAUSE_HELP_SWORDFRUIT_SUPPORT";
+        report.player_name="R28PauseSupport";
+        report.entry_route="Original Adventure 2 preparation with saved adventure progress 5";
+        report.limits.Add("The disposable profile sets adventure progress to 5. Pause, Help, claim, resume, planting and skill use are driven by desktop mouse input.");
+        var initial=Find("Window_I");
+        if(initial!=null) { Call(initial,"Input",report.player_name);Call(initial,"Yes"); }
+        else Call(MenuSaves(),"CreateNewPlayerSave",report.player_name);
+        var save=CurrentSave();
+        FixtureSet(save,"adventureLevel",5);
+        Call(MenuSaves(),"SavePlayerSave");
+        report.game_fields_assigned=true;
+        RequireObserved("support_eligible_but_not_owned",!RescueHasPlant(save,SwordSupportId),"adventure progress 5");
+        var enter=TypeNamed("GlobalStaticVars").GetMethods(BF).Single(m=>m.IsStatic&&m.Name=="EnterBoard"&&m.GetParameters().Length==3);
+        enter.Invoke(null,new object[]{Enum.Parse(enter.GetParameters()[0].ParameterType,"Adventure"),2,null});
+        SupportAdvance(SupportStep.Choose);
+    }
+
+    static MonoBehaviour SupportCardOnBank() =>
+        All("Card").SingleOrDefault(c=>Bool(c,"isOnBank")&&Int(c,"cardPlantType")==SwordSupportId);
+
+    static void TickPauseSupport() {
+        try {
+            double now=EditorApplication.timeSinceStartup;
+            if(InputPending()||now<supportNext)return;
+            if(supportStep==SupportStep.Enter) {
+                if(Find("MainUIController")!=null)StartSupportBoard();
+                return;
+            }
+            var board=Find("Board");
+            var prep=Find("PrepareUIController");
+            var options=Find("OptionsMenu_UIController");
+            var mouse=Find("MouseManager");
+            if(now>supportDeadline||Bool(board,"isFailed"))
+                throw new InvalidOperationException("Stopped at "+supportStep+" pause="+F(board,"gamePause")+
+                    " sun="+F(Read(board,"sunManager"),"sunPoint")+" support="+F(board,"plantSupport")+
+                    " card="+F(SupportCardOnBank(),"cardState")+" skill="+F(Read(supportPlant,"skill"),"chargedLayer"));
+            switch(supportStep) {
+                case SupportStep.Choose:
+                    if(prep==null)return;
+                    Call(prep,"SeedChoose");
+                    SupportAdvance(SupportStep.Confirm);
+                    break;
+                case SupportStep.Confirm:
+                    var chooser=Find("SeedChooserScreen");
+                    var starter=All("Card_Choose").FirstOrDefault(c=>Int(c,"plantID")==0&&Read(c,"seedChooserScreen")!=null);
+                    if(chooser==null||starter==null)return;
+                    Call(starter,"ChooseThis");
+                    Call(chooser,"Determine");
+                    SupportAdvance(SupportStep.Start);
+                    break;
+                case SupportStep.Start:
+                    Call(prep,"GameStart");
+                    View();
+                    SupportAdvance(SupportStep.Battle);
+                    break;
+                case SupportStep.Battle:
+                    var dialogue=Read(board,"dialogueManager");
+                    if(Bool(dialogue,"isRunning")) {
+                        Call(dialogue,"NextDialogue");
+                        supportNext=now+.45;
+                        return;
+                    }
+                    if(!Bool(board,"gameStart")||Bool(board,"gamePause"))return;
+                    report.board_started=true;
+                    report.level=Int(board,"level");
+                    if(!report.os_input_calibrated) {
+                        if(report.calibration_attempts++>=6)throw new InvalidOperationException("Support GameView calibration failed");
+                        Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate pause support GameView",false);
+                        return;
+                    }
+                    Click("ButtonDown_Menu","Board","pause the actual battle");
+                    SupportAdvance(SupportStep.Pause);
+                    break;
+                case SupportStep.Pause:
+                    RequireObserved("live_board_paused",Bool(board,"gamePause")&&Visible(Read(board,"menu")),"pause menu visible");
+                    var help=MenuAt("/OptionPart/Help");
+                    if(help==null)return;
+                    Request(UiPoint(help),"open Help from the battle pause menu");
+                    SupportAdvance(SupportStep.Help);
+                    break;
+                case SupportStep.Help:
+                    if(!Visible(Read(options,"helpPart")))return;
+                    var panel=Read(options,"supportPart");
+                    var content=Read(options,"supportPlantSave");
+                    var preview=Read(options,"supportCard");
+                    var portrait=Property(Read(preview,"plantPortrait"),"sprite") as Sprite;
+                    RequireObserved("sword_support_visible_in_pause_help",Visible(panel)&&Visible(preview)&&
+                        Int(preview,"plantID")==SwordSupportId&&portrait!=null,
+                        "plant="+F(preview,"plantID")+" portrait="+(portrait==null?"null":portrait.name));
+                    RequireObserved("support_card_has_original_progression_values",
+                        Int(content,"order")==4&&Int(content,"level")==60&&Int(content,"skillLevel")==9,
+                        "order="+F(content,"order")+" level="+F(content,"level")+" skill rank="+F(content,"skillLevel"));
+                    Screenshot("support-card-in-pause-help");
+                    SupportAdvance(SupportStep.Claim);
+                    break;
+                case SupportStep.Claim:
+                    Click("Support","OptionsMenu_UIController","claim Sword Immortal Starfruit through the original support button");
+                    SupportAdvance(SupportStep.Claimed);
+                    break;
+                case SupportStep.Claimed:
+                    var supportCard=SupportCardOnBank();
+                    RequireObserved("support_claim_enters_live_bank_once",
+                        Bool(board,"plantSupport")&&!Visible(Read(options,"supportPart"))&&supportCard!=null,
+                        "board.used="+F(board,"plantSupport")+" support card="+Instance(supportCard));
+                    report.bank_card_instance=Instance(supportCard);
+                    var back=MenuAt("/OptionsMenu/HelpPart/Return");
+                    if(back!=null)Request(UiPoint(back),"return from pause Help");
+                    SupportAdvance(SupportStep.Resume);
+                    break;
+                case SupportStep.Resume:
+                    var resume=Callback("GameContinue_menu","Board");
+                    if(resume==null)return;
+                    Request(UiPoint(resume),"resume the battle with the support card");
+                    SupportAdvance(SupportStep.TakeCard);
+                    break;
+                case SupportStep.TakeCard:
+                    var awarded=SupportCardOnBank();
+                    if(Bool(board,"gamePause")||awarded==null)return;
+                    if(Int(awarded,"cardState")!=2) {
+                        foreach(var s in ((IList)Read(Read(board,"sunManager"),"suns")).OfType<Component>())
+                            if(Visible(s)&&Int(s,"movementTracks")!=4&&RequestWorld(s.transform.position,"collect sun for the support cost"))return;
+                        return;
+                    }
+                    if(!BankPoint(awarded,out var cardPoint,out _))return;
+                    report.selected_plant_id=SwordSupportId;
+                    supportSun=Int(Read(board,"sunManager"),"sunPoint");
+                    Request(cardPoint,"take the support card from the battle bank");
+                    SupportAdvance(SupportStep.Plant);
+                    break;
+                case SupportStep.Plant:
+                    RequireObserved("support_card_enters_hand",CompletePlantHand(mouse),"plant ID "+SwordSupportId);
+                    Request(PlantingPoint(),"plant the support Sword Immortal Starfruit");
+                    SupportAdvance(SupportStep.Inspect);
+                    break;
+                case SupportStep.Inspect:
+                    supportPlant=All("Plant").FirstOrDefault(p=>Int(p,"ID")==SwordSupportId&&Bool(p,"isOnField"));
+                    if(supportPlant==null)return;
+                    var skill=Read(supportPlant,"skill");
+                    if(!report.plant_on_field_observed) {
+                        report.plant_on_field_observed=true;
+                        RequireObserved("support_plant_placed_on_real_board",Int(supportPlant,"level")==60&&Bool(skill,"unlock"),
+                            "sun "+supportSun+" -> "+F(Read(board,"sunManager"),"sunPoint")+" skill="+F(skill,"name"));
+                        Screenshot("support-planted");
+                    }
+                    if(Int(skill,"chargedLayer")==0)return;
+                    if(RequestWorld(supportPlant.transform.position,"open the support plant's in-battle skill panel")) {
+                        supportUses=Int(supportPlant,"numOfSkillBeenUsed");
+                        SupportAdvance(SupportStep.Aim,.8);
+                    }
+                    break;
+                case SupportStep.Aim:
+                    if(!Bool(board,"onDetailPage"))return;
+                    var button=Callback("Trigger_PlantSkill","Plant_DetaiPage");
+                    if(button==null)return;
+                    var icon=UiPoint(button);
+                    bool settled=supportSkillPoint.HasValue&&Vector2.Distance(icon,supportSkillPoint.Value)<2f;
+                    supportSkillPoint=icon;
+                    if(!settled)return;
+                    Request(icon,"select the support plant's charged skill");
+                    SupportAdvance(SupportStep.Target);
+                    break;
+                case SupportStep.Target:
+                    if(!ReferenceEquals(Read(mouse,"skillOnHandOwnerPlant"),supportPlant))return;
+                    foreach(var z in All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied"))) {
+                        var aim=z.transform.position;
+                        aim.x=Number(z,"fX");
+                        aim.y=Number(z,"fY")+Number(z,"fH")*.2f;
+                        if(!ScreenPoint(aim,out var targetPoint)||targetPoint.x<Screen.width*.15f||targetPoint.x>Screen.width*.9f)continue;
+                        supportTarget=z;
+                        supportTargetHealth=Number(z,"healthPoint");
+                        Request(targetPoint,"aim the support sword at a real zombie");
+                        SupportAdvance(SupportStep.Effect,0);
+                        return;
+                    }
+                    break;
+                case SupportStep.Effect:
+                    if(Int(supportPlant,"numOfSkillBeenUsed")<=supportUses)return;
+                    var sword=All("PlantAnimationEvent").FirstOrDefault(c=>ReferenceEquals(Read(c,"plant"),supportPlant)&&
+                        !c.transform.IsChildOf(supportPlant.transform));
+                    if(!supportSkillVisible&&sword!=null) {
+                        supportSkillVisible=true;
+                        Screenshot("support-sword-effect");
+                    }
+                    supportStunSeen|=Live(supportTarget)&&Number(supportTarget,"stiffnessTime")>0;
+                    bool damaged=!Live(supportTarget)||Number(supportTarget,"healthPoint")<supportTargetHealth;
+                    if(!supportSkillVisible||!supportStunSeen||!damaged)return;
+                    CheckNow("support_sword_has_vfx_stun_and_damage",true,
+                        "target health "+supportTargetHealth+" -> "+F(supportTarget,"healthPoint"));
+                    report.skill_shots++;
+                    Screenshot("support-sword-hit");
+                    Finish(report.runtime_errors.Count==0,"PAUSE_SUPPORT_USED_IN_LIVE_BATTLE");
+                    break;
+            }
+        } catch(Exception ex) {
+            while(ex is System.Reflection.TargetInvocationException&&ex.InnerException!=null)ex=ex.InnerException;
+            Log("Pause support stopped: "+ex.Message,ex.ToString(),LogType.Error);
+            Screenshot("pause-support-stopped-"+supportStep);
+            Finish(false,"PAUSE_SUPPORT_ISSUE_RETAINED");
+        }
+    }
+}
