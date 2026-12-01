@@ -127,7 +127,8 @@ public static partial class GodsPVZGameplayAuditR28
         return null;
     }
 
-    static Component campaignSkillPressed;
+    static Component campaignSkillPressed, observedAimOwner;
+    static int observedAimOwnerInstance;
     static int campaignSkillPressLayer, campaignAimClicks, observedMortar, observedMortarState;
     static readonly List<CampaignShot> campaignShots=new List<CampaignShot>();
 
@@ -145,6 +146,12 @@ public static partial class GodsPVZGameplayAuditR28
 
     static void ObserveCampaignShots(Component owner)
     {
+        if(!ReferenceEquals(observedAimOwner,null)&&!Live(observedAimOwner))
+            Event("CAMPAIGN_AIM_OWNER_DESTROYED",observedAimOwnerInstance,0,0,
+                "hand="+F(Find("MouseManager"),"handItemType")+" ownerCleared="+ReferenceEquals(owner,null));
+        observedAimOwner=Live(owner)?owner:null;
+        observedAimOwnerInstance=Instance(observedAimOwner);
+
         if(campaignSkillPressed!=null) {
             string kind=owner==campaignSkillPressed?"CAMPAIGN_SKILL_AIM_ENTERED":
                 Int(Read(campaignSkillPressed,"skill"),"chargedLayer")<campaignSkillPressLayer?
