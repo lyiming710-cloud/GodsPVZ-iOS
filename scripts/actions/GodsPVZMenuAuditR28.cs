@@ -15,6 +15,7 @@ public static partial class GodsPVZGameplayAuditR28
     static readonly int[] MenuPlantIds={0,1,2,3,4,5,6,7,49};
     static readonly int[] MenuSupplyIds={0,1,2,3,4,5,6,7,8,10,11,16,17,18,21,22,23,24,25,26,28,29,30,31,32,33,34,35,37,38,39,40};
     static bool DesktopMenu => Route=="desktop_menu" || Route=="desktop_menu_reload";
+    static bool PlantStatsOnly => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES")=="plant_stats";
 
     [Serializable] public class MenuResult {
         public string feature,status,detail,last_step;
@@ -101,7 +102,9 @@ public static partial class GodsPVZGameplayAuditR28
         report.game_fields_assigned=true;
         report.save_unlock_modified=true;
         report.player_name=FixtureName;
-        report.limits.Add("Only a disposable profile was populated during setup. All menu actions then used XTest mouse, wheel or keyboard events.");
+        report.limits.Add(PlantStatsOnly
+            ? "Disposable test profile and original menu callbacks. This focused check does not use XTest."
+            : "Only a disposable profile was populated during setup. All menu actions then used XTest mouse, wheel or keyboard events.");
         report.limits.Add("Unity's Editor ignores Application.Quit. The exit-button test observes the original save write. Reload uses a second editor process.");
         report.limits.Add("The sample covers menu flows, representative purchases and modeled original unavailable modes. No combat was started.");
     }
@@ -452,6 +455,63 @@ public static partial class GodsPVZGameplayAuditR28
         return plan;
     }
 
+    static void VerifyPotatoStats(object profile,string check) {
+        var plant=SavedPlant(profile,4);
+        Expect(check,Int(plant,"order")==2&&Int(plant,"level")==10&&
+            Convert.ToSingle(Read(plant,"maxHealthPoint"))==405&&Convert.ToSingle(Read(plant,"healthPoint"))==405&&
+            Convert.ToSingle(Read(plant,"attackPoint"))==311&&Convert.ToSingle(Read(plant,"defensePoint"))==62,
+            "HP "+F(plant,"maxHealthPoint")+", attack "+F(plant,"attackPoint")+", defense "+F(plant,"defensePoint"));
+    }
+
+    static void RunPlantStats() {
+        report.scope="REAL_UNITY_PLANT_STATS_AND_ORIGINAL_PROFILE_STARTUP";
+        var profiles=CurrentProfiles();
+        if(Route=="desktop_menu_reload") {
+            var active=CurrentSave();
+            Expect("stats_save_selected",F(active,"playerName")==FixtureName);
+            var stale=SavedPlant(NamedProfile(DiskProfiles(),FixtureName),4);
+            Expect("old_save_really_had_stale_values",Int(stale,"maxHealthPoint")==315&&
+                Int(stale,"attackPoint")==223&&Int(stale,"defensePoint")==52);
+            VerifyPotatoStats(active,"active_old_profile_recalculated");
+            VerifyPotatoStats(NamedProfile(profiles,"R28StatsBackup"),"inactive_old_profile_recalculated");
+            report.player_name=F(active,"playerName");
+            report.saved_progress_reloaded=true;
+        } else {
+            VerifyPotatoStats(CurrentSave(),"new_plant_uses_original_rank_offset");
+        }
+
+        Call(Find("MainUIController"),"AlmanacOnclick");
+        Call(Find("AlmanacUIController"),"OpenPlantHome");
+        Call(AlmanacCard(4),"ChooseThis");
+        var detail=PlantDetail();
+        var panels=(IList)Read(detail,"plantDataUIControllers");
+        Expect("potato_almanac_view_shows_pc_values",Visible(detail)&&Int(detail,"plantID")==4&&
+            RenderedText(panels[0],"textMeshProUGUI").EndsWith("405",StringComparison.Ordinal)&&
+            RenderedText(panels[1],"textMeshProUGUI").EndsWith("311",StringComparison.Ordinal)&&
+            RenderedText(panels[3],"textMeshProUGUI").EndsWith("62",StringComparison.Ordinal));
+        Screenshot("potatomortar-original-rank-stats");
+
+        if(Route=="desktop_menu") {
+            // Materialize what an old recovery build wrote. The second
+            // editor process must refresh both profiles during normal startup.
+            var bundle=JsonUtility.FromJson(File.ReadAllText(MenuSavePath()),TypeNamed("SaveList"));
+            var saved=MenuProfiles(bundle);
+            var backup=JsonUtility.FromJson(JsonUtility.ToJson(saved[0]),TypeNamed("Save"));
+            FixtureSet(backup,"playerName","R28StatsBackup");
+            saved.Add(backup);
+            foreach(var profile in saved) {
+                var plant=SavedPlant(profile,4);
+                FixtureSet(plant,"maxHealthPoint",315f);
+                FixtureSet(plant,"healthPoint",315f);
+                FixtureSet(plant,"attackPoint",223f);
+                FixtureSet(plant,"defensePoint",52f);
+            }
+            File.WriteAllText(MenuSavePath(),JsonUtility.ToJson(bundle,true));
+            File.Copy(MenuSavePath(),Path.Combine(Folder,"MENU-FINAL-SAVE.json"));
+        }
+        Finish(report.runtime_errors.Count==0,Route=="desktop_menu"?"PLANT_STATS_NEW_PROFILE":"PLANT_STATS_EXISTING_PROFILES");
+    }
+
     static void TickMenu() {
         try {
             if(InputPending()||EditorApplication.timeSinceStartup<nextMenuAt||
@@ -461,6 +521,11 @@ public static partial class GodsPVZGameplayAuditR28
                 menuResetFrame=-1;
                 SceneManager.LoadScene("MainMenu");
                 nextMenuAt=EditorApplication.timeSinceStartup+5;
+                return;
+            }
+            if(PlantStatsOnly) {
+                if(Route=="desktop_menu")CreateMenuFixture();
+                RunPlantStats();
                 return;
             }
             if(Route=="desktop_menu_reload") {

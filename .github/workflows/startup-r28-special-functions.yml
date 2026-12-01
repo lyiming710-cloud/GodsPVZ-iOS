@@ -394,7 +394,8 @@ jobs:
           python3 scripts/actions/restore_startup_r28_ui_assets.py --project "$PROJECT"
           python3 scripts/actions/restore_startup_r28_mouse_plane.py --project "$PROJECT" --evidence "$OUT/evidence"
           python3 scripts/actions/restore_startup_r28_card_portrait.py --project "$PROJECT" --evidence "$OUT/evidence"
-          DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_menu_methods.py --project "$PROJECT" --evidence "$OUT/evidence")"
+          python3 scripts/actions/restore_startup_r28_menu_methods.py --project "$PROJECT" --evidence "$OUT/evidence"
+          DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_plant_stats.py --project "$PROJECT" --evidence "$OUT/evidence")"
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
           cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
         fi
