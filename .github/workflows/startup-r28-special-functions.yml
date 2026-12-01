@@ -397,7 +397,7 @@ jobs:
           python3 scripts/actions/restore_startup_r28_menu_methods.py --project "$PROJECT" --evidence "$OUT/evidence"
           DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_plant_stats.py --project "$PROJECT" --evidence "$OUT/evidence")"
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
-          cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
+          cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZRescueAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
         fi
         "$UNITY" -batchmode -nographics -quit -projectPath "$PROJECT" -logFile "$OUT/evidence/special-prefab-import.log"
     - name: Run one real Unity special-functions batch on original prefab clones
@@ -467,6 +467,15 @@ jobs:
         PROJECT="$(cat "$OUT/project-path.txt")"
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
         result=0
+        if [ "$GODSPVZ_MENU_CASES" = rescue_progression ]; then
+          for level in 1 2 3 4; do
+            export GODSPVZ_RESCUE_LEVEL="$level"
+            export XDG_CONFIG_HOME="$OUT/rescue-profiles/$level"
+            mkdir -p "$XDG_CONFIG_HOME"
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-rescue-$level" || result=$?
+          done
+          exit "$result"
+        fi
         xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-ui" || result=$?
         if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_menu ] && [ -f "$OUT/desktop-ui/MENU-FINAL-SAVE.json" ]; then
           GODSPVZ_MENU_EXPECTED_NAME="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["player_name"])' "$OUT/desktop-ui/GAMEPLAY-RESULT.json")" \
@@ -525,5 +534,10 @@ jobs:
           ${{ runner.temp }}/stage9-startup-r2/desktop-reload/BATTLE-STATE.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-reload/UNIT-TRAJECTORIES.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-reload/screens/
+          ${{ runner.temp }}/stage9-startup-r2/desktop-rescue-*/GAMEPLAY-RESULT.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-rescue-*/HOST-RESULT.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-rescue-*/COMBAT-EVENTS.jsonl
+          ${{ runner.temp }}/stage9-startup-r2/desktop-rescue-*/BANK-OBSERVATIONS.jsonl
+          ${{ runner.temp }}/stage9-startup-r2/desktop-rescue-*/screens/
         if-no-files-found: warn
         retention-days: 90
