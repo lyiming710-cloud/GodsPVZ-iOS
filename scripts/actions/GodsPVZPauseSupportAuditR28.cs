@@ -166,7 +166,9 @@ public static partial class GodsPVZGameplayAuditR28
                     RequireObserved("support_skill_selection_"+supportPreviewSkill,Int(previewSkill,"ID")==supportPreviewSkill&&
                         Bool(previewSkill,"unlock"),"ID="+F(previewSkill,"ID")+" name="+F(previewSkill,"name"));
                     if(supportPreviewSkill<supportSkillId) {
-                        Click("ChangeSupportCardSkill","OptionsMenu_UIController","cycle the original support skill");
+                        var cycle=Callback("ChangeSupportCardSkill","OptionsMenu_UIController");
+                        var face=cycle.transform.Find("Image").gameObject;
+                        Request(UiPoint(face),"cycle the original support skill");
                         supportPreviewSkill++;
                         supportNext=now+.55;
                         return;
