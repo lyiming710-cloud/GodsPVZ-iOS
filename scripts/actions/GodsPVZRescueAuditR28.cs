@@ -6,16 +6,17 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
-// First-pass rescue on the authored maps, with a declared damage stimulus
-// to reach the box-open transition without rehearsing an entire victory.
+// First-pass rescue on the authored maps, with a normal-combat route and
+// a controlled gift-opening route for isolating the reward transition.
 public static partial class GodsPVZGameplayAuditR28
 {
     static bool RescueAudit => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES") is
-        "rescue_progression" or "rescue_progression_followup";
+        "rescue_progression" or "rescue_progression_followup" or "rescue_progression_natural";
+    static bool RescueNatural => Environment.GetEnvironmentVariable("GODSPVZ_RESCUE_MODE")=="natural";
     static readonly int[] RescuePlant={3,5,6,7};
     static readonly int[] RescueBoxX={11,7,6,5};
     static readonly int[] RescueBoxY={4,5,3,3};
-    enum RescueStep { Enter, Choose, Confirm, Start, AwaitBattle, Mechanism, BreakBox, Award, TakeCard, Place, UseSkill, ObserveSkill }
+    enum RescueStep { Enter, Choose, Confirm, Start, AwaitBattle, Mechanism, BreakBox, PlayToGift, Award, TakeCard, Place, UseSkill, ObserveSkill }
     static RescueStep rescueStep;
     static int rescueLevel,rescuePlant,rescueInputRetries,rescueFrame;
     static double rescueNext,rescueDeadline;
@@ -23,7 +24,8 @@ public static partial class GodsPVZGameplayAuditR28
     static (Component Device,float Ice)[] rescueIce;
     static (Component Unit,float Health)[] rescueBlastTargets;
     static int rescueSunBefore,rescueCharge,rescueSkillUses,rescueSkillClicks;
-    static bool rescueWasOngoing,rescueWasSuper;
+    static int rescueStarterPlacements;
+    static bool rescueWasOngoing,rescueWasSuper,rescueStarterObserved;
     static float rescueBoardTime;
 
     static float Number(object value,string field) => Convert.ToSingle(Read(value,field),CultureInfo.InvariantCulture);
@@ -57,10 +59,12 @@ public static partial class GodsPVZGameplayAuditR28
         rescuePlant=RescuePlant[rescueLevel-1];
         report.level=rescueLevel;
         report.player_name="R28Rescue";
-        report.scope="REAL_UNITY_FIRST_RESCUE_BOARD_WITH_DECLARED_BOX_DAMAGE_STIMULUS";
+        report.scope=RescueNatural?"REAL_UNITY_FIRST_RESCUE_BOARD_WITH_NORMAL_COMBAT":
+            "REAL_UNITY_FIRST_RESCUE_BOARD_WITH_DECLARED_BOX_DAMAGE_STIMULUS";
         report.entry_route="Original Adventure > Rescue menu > LevelItem.Click > selection > GameStart";
         report.limits.Add("A disposable profile starts just after the authored adventure prerequisite. The chosen rescue stage has never been cleared and its plant is absent from the save.");
-        report.limits.Add("A controlled Damage input can open the actual gift. The player loop, animation events, reward, card state and skills run in the game.");
+        if(!RescueNatural)
+            report.limits.Add("A controlled Damage input can open the actual gift. The player loop, animation events, reward, card state and skills run in the game.");
         var prompt=Find("Window_I");
         if(prompt!=null) { Call(prompt,"Input",report.player_name);Call(prompt,"Yes"); }
         else Call(MenuSaves(),"CreateNewPlayerSave",report.player_name);
@@ -89,6 +93,47 @@ public static partial class GodsPVZGameplayAuditR28
         report.unit_update_or_damage_called_by_probe=true;
         Event("CONTROLLED_DAMAGE_INPUT",Instance(device),0,0,"device "+F(device,"ID")+" grid "+F(device,"gridX")+","+F(device,"gridY"));
         Call(device,"TakeDamage",damage,null);
+    }
+    static void PlayToRescueGift(MonoBehaviour board) {
+        rescueStarterObserved|=All("Plant").Any(p=>Bool(p,"isOnField")&&Int(p,"ID")==0);
+        if(RescueReward(board)) {
+            RequireObserved("plant_reward_arrived_through_battle_without_injected_damage",
+                !report.unit_update_or_damage_called_by_probe&&rescueStarterObserved,
+                "normal starter planting clicks="+rescueStarterPlacements);
+            RescueAdvance(RescueStep.Award);
+            return;
+        }
+        if(!report.os_input_calibrated) {
+            if(report.calibration_attempts++>=6)throw new InvalidOperationException("Rescue GameView calibration failed");
+            Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate rescue GameView",false);
+            return;
+        }
+        var mouse=Find("MouseManager");
+        int row=rescueStarterPlacements==1?3:4;
+        if(CompletePlantHand(mouse)) {
+            var config=Read(board,"boardConfig");
+            var hand=Read(mouse,"plantPrefabOnHand");
+            for(int x=5;x>=1;--x) {
+                var grid=Call(board,"GetGrid",x,row);
+                if(Live(Read(grid,"plant_common")))continue;
+                if(!System.Object.Equals(Call(grid,"CanPlanting",hand),true))continue;
+                if(RequestWorld((Vector3)Call(config,"GetGridCenterPosition",x,row),"plant a starter sniper in row "+row)) {
+                    rescueStarterPlacements++;
+                    return;
+                }
+            }
+            return;
+        }
+        if(rescueStarterPlacements<3) {
+            var sniper=RescueCard(0);
+            if(Int(sniper,"cardState")==2&&BankPoint(sniper,out var point,out _)) {
+                report.selected_plant_id=0;
+                Request(point,"select the starter sniper to fight toward the gift");
+                return;
+            }
+        }
+        foreach(var sun in ((IList)Read(Read(board,"sunManager"),"suns")).OfType<Component>())
+            if(Visible(sun)&&Int(sun,"movementTracks")!=4&&RequestWorld(sun.transform.position,"collect sun while fighting toward the gift"))return;
     }
     static void BeginRescueMechanism(MonoBehaviour board) {
         var map=Read(board,"map");
@@ -188,9 +233,13 @@ public static partial class GodsPVZGameplayAuditR28
                     RescueAdvance(RescueStep.BreakBox);
                     break;
                 case RescueStep.BreakBox:
+                    if(RescueNatural) { RescueAdvance(RescueStep.PlayToGift);return; }
                     if(Live(rescueBox)&&!Bool(rescueBox,"broken"))HitRescueDevice(rescueBox);
                     Screenshot("rescue-"+rescueLevel+"-gift-hit");
                     RescueAdvance(RescueStep.Award);
+                    break;
+                case RescueStep.PlayToGift:
+                    PlayToRescueGift(board);
                     break;
                 case RescueStep.Award:
                     if(!RescueReward(board)||RescueCard(rescuePlant)==null)return;
@@ -254,11 +303,12 @@ public static partial class GodsPVZGameplayAuditR28
                     if(skill==null||!Bool(skill,"unlock"))return;
                     if(Int(skill,"ChargeType")==3) {
                         var buffs=Read(rescuedUnit,"buffManager");
-                        var armor=Call(buffs,"FindStatsIncreased","Arm");
-                        var defense=Call(buffs,"FindStatsIncreased","Def");
-                        RequireObserved("rescued_plant_passive_skill_applies_armor_and_defense",
-                            Live(armor)&&Live(defense)&&Bool(rescuedUnit,"skillOngoing"),
-                            "ID "+rescuePlant+" armor="+F(armor,"value")+" defense="+F(defense,"value"));
+                        // The armor/defense labels are stat keys, not buff names.
+                        float armor=Convert.ToSingle(Call(buffs,"GetIncrement",1f,"Arm"),CultureInfo.InvariantCulture);
+                        float defense=Convert.ToSingle(Call(buffs,"GetIncrement",1f,"Def"),CultureInfo.InvariantCulture);
+                        if(armor<=0||defense<=0||!Bool(rescuedUnit,"skillOngoing"))return;
+                        RequireObserved("rescued_plant_passive_skill_applies_armor_and_defense",true,
+                            "ID "+rescuePlant+" armor increment="+armor+" defense increment="+defense);
                         FinishRescue();
                         return;
                     }

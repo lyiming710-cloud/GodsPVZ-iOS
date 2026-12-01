@@ -469,12 +469,17 @@ jobs:
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
         result=0
         if [[ "$GODSPVZ_MENU_CASES" = rescue_progression* ]]; then
-          levels="1 2 3 4"
-          if [ "$GODSPVZ_MENU_CASES" = rescue_progression_followup ]; then levels="1 3 4"; fi
+          case "$GODSPVZ_MENU_CASES" in
+            rescue_progression) levels="1 2 3 4" ;;
+            rescue_progression_followup) levels="1 3 4" ;;
+            rescue_progression_natural) levels="1-natural 1" ;;
+          esac
           for level in $levels; do
-            export GODSPVZ_RESCUE_LEVEL="$level"
+            export GODSPVZ_RESCUE_LEVEL="${level%%-*}"
+            export GODSPVZ_RESCUE_MODE="${level#*-}"
             run="$OUT/desktop-rescue-$level"
-            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$run" || result=$?
+            case_result=0
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$run" || case_result=$?
             if [ -f "$run/RESCUE-SAVE-PATH.txt" ]; then
               save_path="$(cat "$run/RESCUE-SAVE-PATH.txt")"
               case "$save_path" in
@@ -482,6 +487,11 @@ jobs:
                   if [ -f "$save_path" ]; then mv -- "$save_path" "$run/RESCUE-TEST-SAVE.json"; fi ;;
                 *) printf 'Unexpected disposable profile path: %s\n' "$save_path"; exit 68 ;;
               esac
+            fi
+            if [ "$case_result" -ne 0 ]; then
+              result="$case_result"
+            elif [ "$GODSPVZ_RESCUE_MODE" = natural ]; then
+              break
             fi
           done
           exit "$result"
