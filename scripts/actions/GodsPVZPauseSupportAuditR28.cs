@@ -101,9 +101,9 @@ public static partial class GodsPVZGameplayAuditR28
                     SupportAdvance(SupportStep.Pause);
                     break;
                 case SupportStep.Pause:
-                    RequireObserved("live_board_paused",Bool(board,"gamePause")&&Visible(Read(board,"menu")),"pause menu visible");
-                    var help=MenuAt("/OptionPart/Help");
+                    var help=Callback("ChangePart","OptionsMenu_UIController");
                     if(help==null)return;
+                    RequireObserved("live_board_paused",Bool(board,"gamePause")&&Visible(Read(board,"menu")),"pause menu visible");
                     Request(UiPoint(help),"open Help from the battle pause menu");
                     SupportAdvance(SupportStep.Help);
                     break;
@@ -132,8 +132,7 @@ public static partial class GodsPVZGameplayAuditR28
                         Bool(board,"plantSupport")&&!Visible(Read(options,"supportPart"))&&supportCard!=null,
                         "board.used="+F(board,"plantSupport")+" support card="+Instance(supportCard));
                     report.bank_card_instance=Instance(supportCard);
-                    var back=MenuAt("/OptionsMenu/HelpPart/Return");
-                    if(back!=null)Request(UiPoint(back),"return from pause Help");
+                    Click("ChangePart","OptionsMenu_UIController","return from pause Help");
                     SupportAdvance(SupportStep.Resume);
                     break;
                 case SupportStep.Resume:
