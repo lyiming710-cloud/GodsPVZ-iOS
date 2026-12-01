@@ -625,6 +625,20 @@ public static partial class GodsPVZGameplayAuditR28
                 skillAimMoveRequested=true;
                 return true;
             }
+            if(CampaignCombat&&Int(skillOwner,"ID")==0) {
+                var underReticle=Call(mouse,"GetZombieUnderMouse",0) as MonoBehaviour;
+                if(underReticle!=target) {
+                    if(campaignAimAdjustments++<2) {
+                        Request(aimPoint,"align the reticle with the intended sniper target",click:false);
+                    }else {
+                        rejectedSkillPlant=Instance(skillOwner);
+                        rejectedSkillUntil=Time.time+1f;
+                        Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel a reticle without a confirmed sniper target",mouseButton:1);
+                    }
+                    return true;
+                }
+                aimPoint=Input.mousePosition;
+            }
             if(VisualCount("skill-aim")<2) {
                 if(FollowupPlay&&!skillAimMoveRequested) {
                     Request(aimPoint,"move the visible skill reticle onto zombie "+Instance(target),click:false);
@@ -667,9 +681,11 @@ public static partial class GodsPVZGameplayAuditR28
             return subject!=null&&RequestWorld(subject.transform.position,"close the battle plant detail");
         }
         previousSkillButtonPoint=null;
-        var charged=plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&
-            (CampaignCombat?CampaignSkillAvailable(p):Int(Read(p,"skill"),"chargedLayer")>0&&!Bool(p,"skillOngoing"))&&
-            SkillTarget(p,out _)!=null);
+        var charged=CampaignCombat
+            ?plants.Where(p=>CampaignSkillAvailable(p)&&CampaignWantsSkill(p))
+                .OrderByDescending(p=>Bool(Read(p,"skill"),"needManualSeek")).FirstOrDefault()
+            :plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&Int(Read(p,"skill"),"chargedLayer")>0&&
+                !Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
         if(plants.Length>0&&(charged!=null||(!tutorialPlantOpened&&(!NaturalCampaign||CampaignLevel==1)))) {
             var plant=charged??plants[0];
             if(RequestWorld(plant.transform.position,"inspect the planted unit")) {
@@ -788,7 +804,7 @@ public static partial class GodsPVZGameplayAuditR28
             case 11:action="Continue actual complex level observation and normal affordable OS planting";ObserveBank();var board=Find("Board");if(board==null)throw new InvalidOperationException("Board disappeared during combat");if(!Bool(board,"isFinished")&&report.observed_game_seconds<150){next=11;if(report.plant_count_increased_after_input&&report.planting_attempts<6&&CardOnBank()!=null&&!CompletePlantHand(Find("MouseManager"))){next=8;Event("NORMAL_READY_AFFORDABLE_CARD_RETRY",Instance(board),0,0,"Waited for original Ready state and actual sun balance; next action is OS input");}break;}Screenshot("final");CheckNow("multiple_complex_zombie_types_observed",report.active_zombie_types_observed.Count>=3,"active_types="+String.Join(",",report.active_zombie_types_observed));Event("PLANT_PROJECTILE_COUNT_OBSERVATION",0,0,0,"count="+report.projectiles_with_live_plant_source+"; original sniper damage is direct, so no projectile is required for this selected plant");Finish(true,"COLLECTED_REQUIRES_TRAJECTORY_AND_DAMAGE_REVIEW");return;
             case 20:
                 action="Calibrate GameView mouse input on the main menu";
-                if(!report.os_input_calibrated){if(report.calibration_attempts++>=3)throw new InvalidOperationException("GameView OS-input calibration failed");Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate main menu GameView",false);next=20;}else if(NaturalCampaign){ReadCampaignEntry();next=CampaignLevel==2?41:28;}else if(FollowupPlay){next=28;}else if(DesktopPlay){var profile=CurrentSave();report.save_level_before=Int(profile,"adventureLevel");report.player_name=F(profile,"playerName");}break;
+                if(!report.os_input_calibrated){if(report.calibration_attempts++>=3)throw new InvalidOperationException("GameView OS-input calibration failed");Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate main menu GameView",false);next=20;}else if(NaturalCampaign){ReadCampaignEntry();next=CampaignUpgradeBeforeEntry?41:28;}else if(FollowupPlay){next=28;}else if(DesktopPlay){var profile=CurrentSave();report.save_level_before=Int(profile,"adventureLevel");report.player_name=F(profile,"playerName");}break;
             case 21:action="Click Almanac on MainMenu";Click("AlmanacOnclick","MainUIController","open almanac");break;
             case 22:action="Click the plant almanac section";Click("OpenPlantHome","AlmanacUIController","open plant almanac");break;
             case 23:

@@ -8,7 +8,7 @@ public static partial class GodsPVZGameplayAuditR28
 {
     const string CampaignName="R28-Natural-Campaign";
     static bool NaturalCampaign => DesktopPlay &&
-        (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2");
+        (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2"||CampaignCase=="natural_campaign_resume_3");
     static string CampaignCase => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES");
     static int CampaignLevel => int.Parse(Environment.GetEnvironmentVariable("GODSPVZ_CAMPAIGN_LEVEL"));
     static int campaignNameStep, campaignPlantColumn, campaignPlantRow, campaignUpgradeStep;
@@ -61,20 +61,33 @@ public static partial class GodsPVZGameplayAuditR28
         File.Copy(checkpoint,Path.Combine(Application.persistentDataPath,"PlayerSaves.json"));
     }
 
-    static Action[] CampaignUpgrades() => new Action[] {
-        Tap("AlmanacOnclick","MainUIController"), Tap("OpenPlantHome","AlmanacUIController"),
-        ()=>MenuPoint(AlmanacCard(0).gameObject,"open the saved sniper in the plant almanac"),
-        PathTap("/LvUp/LevelSelector/NextLevel"), Tap("Button_LevelUp","Almanac_PlantDetail"),
-        PathTap("/LvUp/LevelSelector/NextLevel"), Tap("Button_LevelUp","Almanac_PlantDetail"),
-        ()=> {
+    static bool CampaignUpgradeBeforeEntry => CampaignLevel==2||
+        (CampaignLevel==3&&CampaignCase=="natural_campaign_resume_3");
+
+    static Action[] CampaignUpgrades()
+    {
+        var actions=new List<Action> {
+            Tap("AlmanacOnclick","MainUIController"), Tap("OpenPlantHome","AlmanacUIController"),
+            ()=>MenuPoint(AlmanacCard(0).gameObject,"open the saved sniper in the plant almanac")
+        };
+        int upgrades=CampaignLevel==2?2:1;
+        int expected=CampaignLevel==2?3:4;
+        for(int i=0;i<upgrades;i++) {
+            actions.Add(PathTap("/LvUp/LevelSelector/NextLevel"));
+            actions.Add(Tap("Button_LevelUp","Almanac_PlantDetail"));
+        }
+        actions.Add(()=> {
             int level=Int(SavedPlant(CurrentSave(),0),"level");
-            RequireObserved("sniper_upgraded_with_earned_rewards",level==3,
+            RequireObserved("sniper_upgraded_with_earned_rewards",level==expected,
                 "sniper level="+level+" coins left="+F(CurrentSave(),"coins"));
             Screenshot("earned-sniper-upgrades");
-        },
-        Tap("ClosePlantDetial","AlmanacUIController"),
-        PathTap("/PlantHome/Return"), Tap("ReturnMain","AlmanacUIController")
-    };
+        });
+        actions.AddRange(new[] {
+            Tap("ClosePlantDetial","AlmanacUIController"),
+            PathTap("/PlantHome/Return"), Tap("ReturnMain","AlmanacUIController")
+        });
+        return actions.ToArray();
+    }
 
     static bool ApplyEarnedCampaignUpgrades()
     {
@@ -93,6 +106,14 @@ public static partial class GodsPVZGameplayAuditR28
             // The original mortar's detail page locks the skill during its emergence states.
             (Int(plant,"ID")!=4||Int(plant,"state")==0)&&
             (Instance(plant)!=rejectedSkillPlant||Time.time>=rejectedSkillUntil);
+    }
+
+    static bool CampaignWantsSkill(Component plant)
+    {
+        if(Bool(Read(plant,"skill"),"needManualSeek"))return CampaignSkillTarget(plant,out _)!=null;
+        if(Int(plant,"ID")!=1)return CampaignSkillTarget(plant,out _)!=null;
+        return Int(Read(Find("Board"),"sunManager"),"sunPoint")<900&&
+            !All("Zombie").Any(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&Int(z,"gridX")<=2);
     }
 
     static MonoBehaviour CampaignSkillTarget(Component plant,out Vector2 point)
@@ -129,7 +150,8 @@ public static partial class GodsPVZGameplayAuditR28
 
     static Component campaignSkillPressed, observedAimOwner;
     static int observedAimOwnerInstance;
-    static int campaignSkillPressLayer, campaignAimClicks, observedMortar, observedMortarState;
+    static int campaignSkillPressLayer, campaignSkillPressUses, campaignAimClicks, campaignAimAdjustments;
+    static int observedMortar, observedMortarState;
     static readonly List<CampaignShot> campaignShots=new List<CampaignShot>();
 
     sealed class CampaignShot
@@ -153,8 +175,10 @@ public static partial class GodsPVZGameplayAuditR28
         observedAimOwnerInstance=Instance(observedAimOwner);
 
         if(campaignSkillPressed!=null) {
+            bool activated=Int(campaignSkillPressed,"numOfSkillBeenUsed")>campaignSkillPressUses||
+                Int(Read(campaignSkillPressed,"skill"),"chargedLayer")<campaignSkillPressLayer;
             string kind=owner==campaignSkillPressed?"CAMPAIGN_SKILL_AIM_ENTERED":
-                Int(Read(campaignSkillPressed,"skill"),"chargedLayer")<campaignSkillPressLayer?
+                activated?
                 "CAMPAIGN_SKILL_ACTIVATED_WITHOUT_AIM":"CAMPAIGN_SKILL_NO_AIM_OR_CHARGE_CHANGE";
             Event(kind,Instance(campaignSkillPressed),0,0,"plant="+F(campaignSkillPressed,"ID")+
                 " state="+F(campaignSkillPressed,"state")+" input="+report.last_input_sequence);
@@ -178,6 +202,7 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(!Live(owner)) {
             campaignAimClicks=0;
+            campaignAimAdjustments=0;
             skillAimMoveRequested=false;
         }
         var mortar=All("Plant").FirstOrDefault(p=>Int(p,"ID")==4&&Bool(p,"isOnField"));
@@ -205,13 +230,14 @@ public static partial class GodsPVZGameplayAuditR28
     {
         var button=Read(page,"skillButton") as Behaviour;
         if(CampaignSkillAvailable(plant)&&!Visible(Read(page,"skillLock"))&&button!=null&&button.isActiveAndEnabled&&Equals(Call(button,"IsInteractable"),true)&&
-            CampaignSkillTarget(plant,out _)!=null) {
+            CampaignWantsSkill(plant)) {
             var point=UiPoint(button.gameObject);
             bool settled=previousSkillButtonPoint.HasValue&&Vector2.Distance(previousSkillButtonPoint.Value,point)<8f;
             previousSkillButtonPoint=point;
             if(!settled)return false;
             campaignSkillPressed=plant;
             campaignSkillPressLayer=Int(Read(plant,"skill"),"chargedLayer");
+            campaignSkillPressUses=Int(plant,"numOfSkillBeenUsed");
             Request(point,"activate ready campaign skill for plant "+F(plant,"ID"));
             return true;
         }
@@ -296,6 +322,8 @@ public static partial class GodsPVZGameplayAuditR28
             foreach(int row in opening.OrderBy(Threat).ThenByDescending(Defense))
                 if(!plants.Any(p=>Int(p,"ID")==1&&Int(p,"GridY")==row)&&Buy(1,row,1,2))return true;
         }
+        // The original 1-3 sends two armed flag bearers down the middle.
+        if(CampaignLevel==3&&!plants.Any(p=>Int(p,"ID")==0)&&Buy(0,3,2,1,3))return true;
         foreach(int row in lanes) {
             if(Defense(row)==0&&Buy(0,row,2,1,3))return true;
         }
