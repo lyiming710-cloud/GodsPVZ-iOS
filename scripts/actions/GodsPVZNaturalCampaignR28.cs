@@ -14,6 +14,8 @@ public static partial class GodsPVZGameplayAuditR28
 
     static bool CreateCampaignProfile()
     {
+        // The detached GameView finishes resizing after the first Play Mode frames.
+        if(Time.frameCount<20)return false;
         if(!report.os_input_calibrated) {
             if(report.calibration_attempts++>=3)
                 throw new InvalidOperationException("GameView OS-input calibration failed before profile creation");
