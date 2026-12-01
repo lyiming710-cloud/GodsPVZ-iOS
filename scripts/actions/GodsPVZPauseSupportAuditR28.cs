@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -7,15 +9,18 @@ using UnityEngine;
 public static partial class GodsPVZGameplayAuditR28
 {
     const int SwordSupportId=49;
-    static bool PauseSupportAudit => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES")=="pause_sword_support";
-    enum SupportStep { Enter, Choose, Confirm, Start, Battle, Pause, Help, Claim, Claimed, Resume, TakeCard, Plant, Inspect, Aim, Target, Effect }
+    static bool PauseSupportAudit => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES") is
+        "pause_sword_support" or "pause_sword_support_variants";
+    enum SupportStep { Enter, Choose, Confirm, Start, Battle, Pause, Help, SelectSkill, Claim, Claimed, Resume, TakeCard, Plant, Inspect, Aim, Target, Effect }
     static SupportStep supportStep;
     static double supportNext,supportDeadline;
-    static int supportSun,supportUses;
+    static int supportSun,supportUses,supportSkillId=1,supportPreviewSkill=1;
     static MonoBehaviour supportPlant,supportTarget;
     static float supportTargetHealth,supportTargetArmor;
     static bool supportSkillUsed,supportSkillVisible,supportStunSeen;
     static Vector2? supportSkillPoint;
+    static (MonoBehaviour Zombie,float Health,float Armor)[] supportTargets;
+    static readonly HashSet<int> supportBlades=new HashSet<int>();
 
     static void SupportAdvance(SupportStep step,double delay=.4) {
         supportStep=step;
@@ -27,10 +32,15 @@ public static partial class GodsPVZGameplayAuditR28
     static void StartSupportBoard() {
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||CurrentSave()!=null)
             throw new InvalidOperationException("Expected a fresh disposable Actions game save");
+        if(Int32.TryParse(Environment.GetEnvironmentVariable("GODSPVZ_SUPPORT_SKILL"),out int skillId))
+            supportSkillId=skillId;
+        File.WriteAllText(Path.Combine(Folder,"SUPPORT-SAVE-PATH.txt"),MenuSavePath());
         report.scope="REAL_UNITY_PAUSE_HELP_SWORDFRUIT_SUPPORT";
         report.player_name="R28PauseSupport";
         report.entry_route="Original Adventure 2 preparation with saved adventure progress 5";
         report.limits.Add("The disposable profile sets adventure progress to 5. Pause, Help, claim, resume, planting and skill use are driven by desktop mouse input.");
+        if(supportSkillId>1)
+            report.limits.Add("The alternative skill tests may supply elapsed charge time to SkillTryCharging. Their final state check invokes the original skill End callback after observing live attacks.");
         var initial=Find("Window_I");
         if(initial!=null) { Call(initial,"Input",report.player_name);Call(initial,"Yes"); }
         else Call(MenuSaves(),"CreateNewPlayerSave",report.player_name);
@@ -46,6 +56,35 @@ public static partial class GodsPVZGameplayAuditR28
 
     static MonoBehaviour SupportCardOnBank() =>
         All("Card").SingleOrDefault(c=>Bool(c,"isOnBank")&&Int(c,"cardPlantType")==SwordSupportId);
+
+    static IEnumerable<MonoBehaviour> SupportBattleTargets() =>
+        All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied"));
+
+    static float SupportArmor(object z) => Number(z,"armor1Point")+Number(z,"armor2Point");
+
+    static void ObserveSupportVariant(object skill) {
+        if(!supportSkillUsed) {
+            supportSkillUsed=true;
+            RequireObserved("support_variant_enables_original_blocking",Bool(supportPlant,"blockable")&&
+                (supportSkillId!=3||Bool(supportPlant,"attackable")),
+                "skill="+supportSkillId+" attackable="+F(supportPlant,"attackable")+" blockable="+F(supportPlant,"blockable"));
+            Screenshot("support-variant-active");
+        }
+        if(supportSkillId==3)foreach(var p in All("Projectile"))
+            if(Int(p,"ID")==23&&ReferenceEquals(Read(p,"origin_Plant"),supportPlant))supportBlades.Add(Instance(p));
+
+        var hit=supportTargets.FirstOrDefault(t=>!Live(t.Zombie)||Number(t.Zombie,"healthPoint")<t.Health||SupportArmor(t.Zombie)<t.Armor);
+        if(hit.Zombie==null&&hit.Health==0f||supportSkillId==3&&supportBlades.Count<5)return;
+        CheckNow("support_variant_damages_live_zombie",true,"skill="+supportSkillId+" health="+hit.Health+
+            " -> "+F(hit.Zombie,"healthPoint")+" sourced sword projectiles="+supportBlades.Count);
+        Screenshot("support-variant-hit");
+        Call(skill,"End",supportPlant,null,null,null);
+        RequireObserved("original_end_callback_releases_blocking_and_attacking",
+            !Bool(supportPlant,"attackable")&&!Bool(supportPlant,"blockable"),
+            "skill="+supportSkillId+" attackable="+F(supportPlant,"attackable")+" blockable="+F(supportPlant,"blockable"));
+        report.skill_shots++;
+        Finish(report.runtime_errors.Count==0,"PAUSE_SUPPORT_VARIANT_USED_IN_LIVE_BATTLE");
+    }
 
     static void TickPauseSupport() {
         try {
@@ -120,6 +159,19 @@ public static partial class GodsPVZGameplayAuditR28
                         Int(content,"order")==4&&Int(content,"level")==60&&Int(content,"skillLevel")==9,
                         "order="+F(content,"order")+" level="+F(content,"level")+" skill rank="+F(content,"skillLevel"));
                     Screenshot("support-card-in-pause-help");
+                    SupportAdvance(SupportStep.SelectSkill);
+                    break;
+                case SupportStep.SelectSkill:
+                    var previewSkill=Read(Read(options,"supportCard"),"skill");
+                    RequireObserved("support_skill_selection_"+supportPreviewSkill,Int(previewSkill,"ID")==supportPreviewSkill&&
+                        Bool(previewSkill,"unlock"),"ID="+F(previewSkill,"ID")+" name="+F(previewSkill,"name"));
+                    if(supportPreviewSkill<supportSkillId) {
+                        Click("ChangeSupportCardSkill","OptionsMenu_UIController","cycle the original support skill");
+                        supportPreviewSkill++;
+                        supportNext=now+.55;
+                        return;
+                    }
+                    Screenshot("support-skill-selected");
                     SupportAdvance(SupportStep.Claim);
                     break;
                 case SupportStep.Claim:
@@ -157,7 +209,10 @@ public static partial class GodsPVZGameplayAuditR28
                     break;
                 case SupportStep.Plant:
                     RequireObserved("support_card_enters_hand",CompletePlantHand(mouse),"plant ID "+SwordSupportId);
-                    Request(PlantingPoint(),"plant the support Sword Immortal Starfruit");
+                    var config=Read(board,"boardConfig");
+                    if(supportSkillId>1) {
+                        if(!RequestWorld((Vector3)Call(config,"GetGridCenterPosition",4,3),"plant support in the center of the actual grass"))return;
+                    } else Request(PlantingPoint(),"plant the support Sword Immortal Starfruit");
                     SupportAdvance(SupportStep.Inspect);
                     break;
                 case SupportStep.Inspect:
@@ -166,10 +221,23 @@ public static partial class GodsPVZGameplayAuditR28
                     var skill=Read(supportPlant,"skill");
                     if(!report.plant_on_field_observed) {
                         report.plant_on_field_observed=true;
-                        RequireObserved("support_plant_placed_on_real_board",Int(supportPlant,"level")==60&&Bool(skill,"unlock"),
+                        RequireObserved("support_plant_placed_on_real_board",Int(supportPlant,"level")==60&&Bool(skill,"unlock")&&
+                            Int(skill,"ID")==supportSkillId,
                             "sun "+supportSun+" -> "+F(Read(board,"sunManager"),"sunPoint")+
                             " level="+F(supportPlant,"level")+" skill="+F(skill,"name")+" unlocked="+F(skill,"unlock"));
                         Screenshot("support-planted");
+                    }
+                    if(supportSkillId>1) {
+                        supportTargets=SupportBattleTargets().Where(z=>
+                            ScreenPoint(z.transform.position,out var p)&&p.x>Screen.width*.35f&&p.x<Screen.width*.85f)
+                            .Select(z=>(z,Number(z,"healthPoint"),SupportArmor(z))).ToArray();
+                        if(supportTargets.Length==0)return;
+                        if(Int(skill,"chargedLayer")==0) {
+                            float elapsed=Number(skill,"maxChargeTicking")-Number(skill,"chargeTicking")+.1f;
+                            Call(supportPlant,"SkillTryCharging",elapsed);
+                            RequireObserved("support_variant_reaches_normal_charge_transition",Int(skill,"chargedLayer")>0,
+                                "controlled elapsed input="+elapsed);
+                        }
                     }
                     if(Int(skill,"chargedLayer")==0)return;
                     if(RequestWorld(supportPlant.transform.position,"open the support plant's in-battle skill panel")) {
@@ -186,11 +254,11 @@ public static partial class GodsPVZGameplayAuditR28
                     supportSkillPoint=icon;
                     if(!settled)return;
                     Request(icon,"select the support plant's charged skill");
-                    SupportAdvance(SupportStep.Target);
+                    SupportAdvance(supportSkillId>1?SupportStep.Effect:SupportStep.Target);
                     break;
                 case SupportStep.Target:
                     if(!ReferenceEquals(Read(mouse,"skillOnHandOwnerPlant"),supportPlant))return;
-                    foreach(var z in All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied"))) {
+                    foreach(var z in SupportBattleTargets()) {
                         var aim=z.transform.position;
                         aim.x=Number(z,"fX");
                         aim.y=Number(z,"fY")+Number(z,"fH")*.2f;
@@ -205,6 +273,7 @@ public static partial class GodsPVZGameplayAuditR28
                     break;
                 case SupportStep.Effect:
                     if(Int(supportPlant,"numOfSkillBeenUsed")<=supportUses)return;
+                    if(supportSkillId>1) { ObserveSupportVariant(Read(supportPlant,"skill"));return; }
                     if(!supportSkillUsed) {
                         supportSkillUsed=true;
                         CheckNow("support_skill_activated_from_mouse",true,"casts "+supportUses+" -> "+F(supportPlant,"numOfSkillBeenUsed"));

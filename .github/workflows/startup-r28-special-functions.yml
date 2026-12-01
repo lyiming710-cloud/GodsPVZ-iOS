@@ -469,30 +469,38 @@ jobs:
         PROJECT="$(cat "$OUT/project-path.txt")"
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
         result=0
-        if [[ "$GODSPVZ_MENU_CASES" = rescue_progression* ]]; then
+        if [[ "$GODSPVZ_MENU_CASES" = rescue_progression* || "$GODSPVZ_MENU_CASES" = pause_sword_support_variants ]]; then
           case "$GODSPVZ_MENU_CASES" in
             rescue_progression) levels="1 2 3 4" ;;
             rescue_progression_followup) levels="1 3 4" ;;
             rescue_progression_natural) levels="1-natural 1" ;;
             rescue_progression_skills) levels="3-skill 4-skill" ;;
+            pause_sword_support_variants) levels="support-2 support-3" ;;
           esac
           for level in $levels; do
-            export GODSPVZ_RESCUE_LEVEL="${level%%-*}"
-            export GODSPVZ_RESCUE_MODE="${level#*-}"
-            run="$OUT/desktop-rescue-$level"
+            if [[ "$level" = support-* ]]; then
+              export GODSPVZ_SUPPORT_SKILL="${level#*-}"
+              run="$OUT/desktop-$level"
+              save_marker=SUPPORT-SAVE-PATH.txt
+            else
+              export GODSPVZ_RESCUE_LEVEL="${level%%-*}"
+              export GODSPVZ_RESCUE_MODE="${level#*-}"
+              run="$OUT/desktop-rescue-$level"
+              save_marker=RESCUE-SAVE-PATH.txt
+            fi
             case_result=0
             xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$run" || case_result=$?
-            if [ -f "$run/RESCUE-SAVE-PATH.txt" ]; then
-              save_path="$(cat "$run/RESCUE-SAVE-PATH.txt")"
+            if [ -f "$run/$save_marker" ]; then
+              save_path="$(cat "$run/$save_marker")"
               case "$save_path" in
                 "$HOME"/.config/unity3d/*/PlayerSaves.json)
-                  if [ -f "$save_path" ]; then mv -- "$save_path" "$run/RESCUE-TEST-SAVE.json"; fi ;;
+                  if [ -f "$save_path" ]; then mv -- "$save_path" "$run/TEST-SAVE.json"; fi ;;
                 *) printf 'Unexpected disposable profile path: %s\n' "$save_path"; exit 68 ;;
               esac
             fi
             if [ "$case_result" -ne 0 ]; then
               result="$case_result"
-            elif [ "$GODSPVZ_RESCUE_MODE" = natural ]; then
+            elif [ "${GODSPVZ_RESCUE_MODE:-}" = natural ]; then
               break
             fi
           done
@@ -561,5 +569,8 @@ jobs:
           ${{ runner.temp }}/stage9-startup-r2/desktop-rescue-*/COMBAT-EVENTS.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-rescue-*/BANK-OBSERVATIONS.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-rescue-*/screens/
+          ${{ runner.temp }}/stage9-startup-r2/desktop-support-*/GAMEPLAY-RESULT.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-support-*/HOST-RESULT.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-support-*/screens/
         if-no-files-found: warn
         retention-days: 90
