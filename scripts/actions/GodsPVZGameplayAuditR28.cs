@@ -405,6 +405,7 @@ public static partial class GodsPVZGameplayAuditR28
             try{GodsPVZSdkHolderAuditR28.Run(Folder);}catch(Exception ex){Log("Actual SDK helper failure",ex.ToString(),LogType.Error);Finish(false,"ACTUAL_SDK_HELPER_PROBE_FAILED");return;}
             GodsPVZAttackTraceR28.Begin(Folder,Expected);
         }
+        LoadEarnedCampaignCheckpoint();
         EditorSceneManager.OpenScene("Assets/Scenes/MainMenu.unity",OpenSceneMode.Single);SessionState.SetBool(Active,true);SessionState.SetInt(Stage,0);SessionState.SetString(Start,DateTime.UtcNow.Ticks.ToString());SessionState.SetString(Next,DateTime.UtcNow.AddSeconds(8).Ticks.ToString());Attach();View();EditorApplication.isPlaying=true;
     }
     public static void Prepare() {if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Wrong precompiled gameplay candidate");Debug.Log("GAMEPLAY_EDITOR_HELPER_PRECOMPILED_NO_GAME_EXECUTION");}
@@ -463,6 +464,7 @@ public static partial class GodsPVZGameplayAuditR28
         return true;
     }
     static MonoBehaviour SkillTarget(Component plant,out Vector2 point) {
+        if(NaturalCampaign&&CampaignLevel>1)return CampaignSkillTarget(plant,out point);
         point=Vector2.zero;
         int plantRow=Int(plant,"GridY");
         var skill=Read(plant,"skill");
@@ -652,10 +654,16 @@ public static partial class GodsPVZGameplayAuditR28
                     return true;
                 }
             }
+            if(NaturalCampaign&&subject!=null) {
+                rejectedSkillPlant=Instance(subject);
+                rejectedSkillUntil=Time.time+4f;
+            }
             return subject!=null&&RequestWorld(subject.transform.position,"close the battle plant detail");
         }
         previousSkillButtonPoint=null;
-        var charged=plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&Int(Read(p,"skill"),"chargedLayer")>0&&!Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
+        var charged=plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&
+            (!NaturalCampaign||CampaignSkillAvailable(p))&&Int(Read(p,"skill"),"chargedLayer")>0&&
+            !Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
         if(plants.Length>0&&(charged!=null||(!tutorialPlantOpened&&(!NaturalCampaign||CampaignLevel==1)))) {
             var plant=charged??plants[0];
             if(RequestWorld(plant.transform.position,"inspect the planted unit")) {
@@ -773,7 +781,7 @@ public static partial class GodsPVZGameplayAuditR28
             case 11:action="Continue actual complex level observation and normal affordable OS planting";ObserveBank();var board=Find("Board");if(board==null)throw new InvalidOperationException("Board disappeared during combat");if(!Bool(board,"isFinished")&&report.observed_game_seconds<150){next=11;if(report.plant_count_increased_after_input&&report.planting_attempts<6&&CardOnBank()!=null&&!CompletePlantHand(Find("MouseManager"))){next=8;Event("NORMAL_READY_AFFORDABLE_CARD_RETRY",Instance(board),0,0,"Waited for original Ready state and actual sun balance; next action is OS input");}break;}Screenshot("final");CheckNow("multiple_complex_zombie_types_observed",report.active_zombie_types_observed.Count>=3,"active_types="+String.Join(",",report.active_zombie_types_observed));Event("PLANT_PROJECTILE_COUNT_OBSERVATION",0,0,0,"count="+report.projectiles_with_live_plant_source+"; original sniper damage is direct, so no projectile is required for this selected plant");Finish(true,"COLLECTED_REQUIRES_TRAJECTORY_AND_DAMAGE_REVIEW");return;
             case 20:
                 action="Calibrate GameView mouse input on the main menu";
-                if(!report.os_input_calibrated){if(report.calibration_attempts++>=3)throw new InvalidOperationException("GameView OS-input calibration failed");Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate main menu GameView",false);next=20;}else if(NaturalCampaign){ReadCampaignEntry();next=28;}else if(FollowupPlay){next=28;}else if(DesktopPlay){var profile=CurrentSave();report.save_level_before=Int(profile,"adventureLevel");report.player_name=F(profile,"playerName");}break;
+                if(!report.os_input_calibrated){if(report.calibration_attempts++>=3)throw new InvalidOperationException("GameView OS-input calibration failed");Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"calibrate main menu GameView",false);next=20;}else if(NaturalCampaign){ReadCampaignEntry();next=CampaignLevel==2?41:28;}else if(FollowupPlay){next=28;}else if(DesktopPlay){var profile=CurrentSave();report.save_level_before=Int(profile,"adventureLevel");report.player_name=F(profile,"playerName");}break;
             case 21:action="Click Almanac on MainMenu";Click("AlmanacOnclick","MainUIController","open almanac");break;
             case 22:action="Click the plant almanac section";Click("OpenPlantHome","AlmanacUIController","open plant almanac");break;
             case 23:
@@ -869,6 +877,9 @@ public static partial class GodsPVZGameplayAuditR28
                 bool won=report.checks.All(c=>c.pass)&&report.runtime_errors.Count==0;
                 if(won&&NaturalCampaign)SaveCampaignCheckpoint();
                 Finish(won,won?"DESKTOP_ADVENTURE_WON_AND_SAVED":"DESKTOP_ADVENTURE_COMPLETED_WITH_ERRORS");return;
+            case 41:
+                action="Use the earned level rewards to upgrade the sniper through its almanac controls";
+                next=ApplyEarnedCampaignUpgrades()?28:41;break;
             default:throw new InvalidOperationException("Unexpected gameplay stage");
             }
         }catch(Exception ex){while(ex is TargetInvocationException&&ex.InnerException!=null)ex=ex.InnerException;Log("Gameplay stage "+stage+" failed: "+ex.Message,ex.ToString(),LogType.Error);report.actions.Add(new ActionRow{utc=DateTime.UtcNow.ToString("o"),stage=stage,frame=Time.frameCount,action=action,scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,detail=ex.ToString()});Screenshot("blocked-stage-"+stage);Finish(false,"GAMEPLAY_BLOCKED_AT_STAGE_"+stage);return;}

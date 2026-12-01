@@ -7,9 +7,12 @@ public static partial class GodsPVZGameplayAuditR28
 {
     const string CampaignName="R28-Natural-Campaign";
     static bool NaturalCampaign => DesktopPlay &&
-        Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES")=="natural_campaign_1_4";
+        (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2");
+    static string CampaignCase => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES");
     static int CampaignLevel => int.Parse(Environment.GetEnvironmentVariable("GODSPVZ_CAMPAIGN_LEVEL"));
-    static int campaignNameStep, campaignPlantColumn, campaignPlantRow;
+    static int campaignNameStep, campaignPlantColumn, campaignPlantRow, campaignUpgradeStep;
+    static int rejectedSkillPlant;
+    static float rejectedSkillUntil;
     static GameObject campaignSaveInput;
 
     static bool CreateCampaignProfile()
@@ -47,6 +50,60 @@ public static partial class GodsPVZGameplayAuditR28
             "player="+report.player_name+" unlocked="+report.save_level_before+" expected="+CampaignLevel);
         var config=Path.Combine(Application.streamingAssetsPath,"jsons/BoardData/Config/Adventure",CampaignLevel+".json");
         report.original_config_sha256=Sha(config);
+    }
+
+    static void LoadEarnedCampaignCheckpoint()
+    {
+        string checkpoint=Environment.GetEnvironmentVariable("GODSPVZ_CAMPAIGN_EARNED_CHECKPOINT");
+        if(!NaturalCampaign||String.IsNullOrEmpty(checkpoint))return;
+        Directory.CreateDirectory(Application.persistentDataPath);
+        File.Copy(checkpoint,Path.Combine(Application.persistentDataPath,"PlayerSaves.json"));
+    }
+
+    static Action[] CampaignUpgrades() => new Action[] {
+        Tap("AlmanacOnclick","MainUIController"), Tap("OpenPlantHome","AlmanacUIController"),
+        ()=>MenuPoint(AlmanacCard(0).gameObject,"open the saved sniper in the plant almanac"),
+        PathTap("/LvUp/LevelSelector/NextLevel"), Tap("Button_LevelUp","Almanac_PlantDetail"),
+        PathTap("/LvUp/LevelSelector/NextLevel"), Tap("Button_LevelUp","Almanac_PlantDetail"),
+        ()=> {
+            int level=Int(SavedPlant(CurrentSave(),0),"level");
+            RequireObserved("sniper_upgraded_with_earned_rewards",level==3,
+                "sniper level="+level+" coins left="+F(CurrentSave(),"coins"));
+            Screenshot("earned-sniper-upgrades");
+        },
+        Tap("ClosePlantDetial","AlmanacUIController"),
+        PathTap("/PlantHome/Return"), Tap("ReturnMain","AlmanacUIController")
+    };
+
+    static bool ApplyEarnedCampaignUpgrades()
+    {
+        var actions=CampaignUpgrades();
+        if(campaignUpgradeStep==actions.Length)return true;
+        actions[campaignUpgradeStep++]();
+        return false;
+    }
+
+    static bool CampaignSkillAvailable(MonoBehaviour plant) => Instance(plant)!=rejectedSkillPlant||Time.time>=rejectedSkillUntil;
+
+    static MonoBehaviour CampaignSkillTarget(Component plant,out Vector2 point)
+    {
+        point=Vector2.zero;
+        int homeRow=Int(plant,"GridY");
+        int plantId=Int(plant,"ID");
+        var visible=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
+            ScreenPoint(z.transform.position,out _)).ToArray();
+        bool full=Int(Read(plant,"skill"),"chargedLayer")>=Int(Read(plant,"skill"),"maxChargedLayer");
+        var threat=visible.Where(z=>Int(z,"gridY")!=homeRow||Int(z,"gridX")<=4||full)
+            .OrderBy(z=>z.transform.position.x).FirstOrDefault();
+        if(threat==null)return null;
+        var aim=threat.transform.position;
+        aim.x=Convert.ToSingle(Read(threat,"fX"));
+        aim.y=Convert.ToSingle(Read(threat,"fY"));
+        if(plantId==0)aim.y+=Convert.ToSingle(Read(threat,"fH"))*.25f;
+        // Mortar shells take time to arrive. Aim the impact at the lawn,
+        // slightly ahead of the visible zombie rather than at its head.
+        if(plantId==4)aim.x=Math.Max(aim.x-.35f,Camera.main.ViewportToWorldPoint(new Vector3(.035f,0,10)).x);
+        return ScreenPoint(aim,out point)?threat:null;
     }
 
     static MonoBehaviour NextCampaignSeed()
@@ -131,8 +188,9 @@ public static partial class GodsPVZGameplayAuditR28
             if(Defense(row)==0&&Buy(0,row,2,1,3))return true;
         }
         foreach(int row in lanes) {
-            if(Threat(row)<2&&!(CampaignLevel==4&&wave>=4&&row>=4))continue;
-            if(Defense(row)<2&&(Buy(4,row,2,1,3)||Buy(0,row,2,1,3)))return true;
+            // Spread the sniper and the mortar across lanes. The original
+            // sniper can manually cover an off-lane threat from anywhere.
+            if(Defense(row)==0&&Buy(4,row,2,1,3))return true;
         }
         return false;
     }

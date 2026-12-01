@@ -452,6 +452,14 @@ jobs:
         PY
 
         '
+    - name: Download the naturally earned Adventure 1-2 checkpoint
+      if: inputs.desktop_play && inputs.cases == 'natural_campaign_resume_2'
+      uses: actions/download-artifact@v4
+      with:
+        github-token: ${{ github.token }}
+        run-id: '46647959210'
+        name: STARTUP-R28-DESKTOP-UI
+        path: ${{ runner.temp }}/r28-natural-checkpoint
     - name: Play the requested desktop route in Unity
       if: inputs.desktop_ui
       shell: bash
@@ -468,9 +476,16 @@ jobs:
         UNITY="$(cat "$OUT/unity-path.txt")"
         PROJECT="$(cat "$OUT/project-path.txt")"
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
-        if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_play ] && [ "$GODSPVZ_MENU_CASES" = natural_campaign_1_4 ]; then
-          for level in 1 2 3 4; do
-            GODSPVZ_CAMPAIGN_LEVEL="$level" xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-campaign-$level"
+        if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_play ] && [[ "$GODSPVZ_MENU_CASES" = natural_campaign_* ]]; then
+          levels="1 2 3 4"
+          if [ "$GODSPVZ_MENU_CASES" = natural_campaign_resume_2 ]; then
+            levels="2 3 4"
+            earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-1/NATURAL-CAMPAIGN-SAVE.json"
+            printf '%s  %s\n' b26566eb910fef9886546cf470b07d776a7bd17b1f06607b454e2dab70469930 "$earned" | sha256sum --check
+          fi
+          for level in $levels; do
+            GODSPVZ_CAMPAIGN_EARNED_CHECKPOINT="${earned:-}" GODSPVZ_CAMPAIGN_LEVEL="$level" xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-campaign-$level"
+            unset earned
           done
           exit 0
         fi
