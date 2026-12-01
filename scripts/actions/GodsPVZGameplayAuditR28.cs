@@ -600,6 +600,7 @@ public static partial class GodsPVZGameplayAuditR28
 
         var mouse=Find("MouseManager");
         var skillOwner=Read(mouse,"skillOnHandOwnerPlant")as Component;
+        if(CampaignCombat)ObserveCampaignShots(skillOwner);
         if(aimedPlant!=null&&!Live(skillOwner)) {
             int remaining=Int(Read(aimedPlant,"skill"),"chargedLayer");
             if(remaining<layersBeforeShot) {
@@ -612,9 +613,16 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(skillOwner!=null) {
             var target=SkillTarget(skillOwner,out var aimPoint);
-            if(target==null) {
-                if(!NaturalCampaign||CampaignLevel==1)return false;
-                Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel aiming after losing the visible target",mouseButton:1);
+            if(target==null||(CampaignCombat&&campaignAimClicks>=2)) {
+                if(!CampaignCombat)return false;
+                rejectedSkillPlant=Instance(skillOwner);
+                rejectedSkillUntil=Time.time+2f;
+                Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel the reticle and resume attending the board",mouseButton:1);
+                return true;
+            }
+            if(CampaignCombat&&!skillAimMoveRequested) {
+                Request(aimPoint,"move the actual reticle before committing the campaign shot",click:false);
+                skillAimMoveRequested=true;
                 return true;
             }
             if(VisualCount("skill-aim")<2) {
@@ -628,6 +636,7 @@ public static partial class GodsPVZGameplayAuditR28
             aimedPlant=skillOwner;
             aimedZombie=Instance(target);
             layersBeforeShot=Int(Read(skillOwner,"skill"),"chargedLayer");
+            if(CampaignCombat){TrackCampaignShot(skillOwner,target);campaignAimClicks++;}
             Request(aimPoint,"aim the charged plant skill at zombie "+aimedZombie+" row "+Int(target,"gridY"));
             return true;
         }
@@ -643,6 +652,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(Bool(board,"onDetailPage")) {
             var detail=Read(board,"detailPage");
             var subject=Read(detail,"plant")as Component;
+            if(CampaignCombat)return PlayCampaignSkillDetail(detail,subject);
             if(subject!=null&&(!FollowupPlay||Int(subject,"ID")==0)&&Int(Read(subject,"skill"),"chargedLayer")>0&&SkillTarget(subject,out _)!=null) {
                 var button=Callback("Trigger_PlantSkill","Plant_DetaiPage");
                 if(button!=null) {
@@ -654,16 +664,12 @@ public static partial class GodsPVZGameplayAuditR28
                     return true;
                 }
             }
-            if(NaturalCampaign&&subject!=null) {
-                rejectedSkillPlant=Instance(subject);
-                rejectedSkillUntil=Time.time+4f;
-            }
             return subject!=null&&RequestWorld(subject.transform.position,"close the battle plant detail");
         }
         previousSkillButtonPoint=null;
         var charged=plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&
-            (!NaturalCampaign||CampaignSkillAvailable(p))&&Int(Read(p,"skill"),"chargedLayer")>0&&
-            !Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
+            (CampaignCombat?CampaignSkillAvailable(p):Int(Read(p,"skill"),"chargedLayer")>0&&!Bool(p,"skillOngoing"))&&
+            SkillTarget(p,out _)!=null);
         if(plants.Length>0&&(charged!=null||(!tutorialPlantOpened&&(!NaturalCampaign||CampaignLevel==1)))) {
             var plant=charged??plants[0];
             if(RequestWorld(plant.transform.position,"inspect the planted unit")) {
@@ -700,6 +706,7 @@ public static partial class GodsPVZGameplayAuditR28
             return;
         }
         restartedBoard=Instance(board);
+        if(CampaignCombat){campaignSkillPressed=null;campaignShots.Clear();campaignAimClicks=0;}
         report.battle_attempts++;
         report.level=-1;
         report.board_started=false;

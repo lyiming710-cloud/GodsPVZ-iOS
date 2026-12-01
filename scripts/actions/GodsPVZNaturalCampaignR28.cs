@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -83,27 +84,131 @@ public static partial class GodsPVZGameplayAuditR28
         return false;
     }
 
-    static bool CampaignSkillAvailable(MonoBehaviour plant) => Instance(plant)!=rejectedSkillPlant||Time.time>=rejectedSkillUntil;
+    static bool CampaignCombat => NaturalCampaign&&CampaignLevel>1;
+
+    static bool CampaignSkillAvailable(Component plant)
+    {
+        var skill=Read(plant,"skill");
+        return Bool(skill,"unlock")&&Int(skill,"chargedLayer")>0&&!Bool(plant,"skillOngoing")&&
+            // The original mortar's detail page locks the skill during its emergence states.
+            (Int(plant,"ID")!=4||Int(plant,"state")==0)&&
+            (Instance(plant)!=rejectedSkillPlant||Time.time>=rejectedSkillUntil);
+    }
 
     static MonoBehaviour CampaignSkillTarget(Component plant,out Vector2 point)
     {
         point=Vector2.zero;
-        int homeRow=Int(plant,"GridY");
-        int plantId=Int(plant,"ID");
-        var visible=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
-            ScreenPoint(z.transform.position,out _)).ToArray();
-        bool full=Int(Read(plant,"skill"),"chargedLayer")>=Int(Read(plant,"skill"),"maxChargedLayer");
-        var threat=visible.Where(z=>Int(z,"gridY")!=homeRow||Int(z,"gridX")<=4||full)
-            .OrderBy(z=>z.transform.position.x).FirstOrDefault();
-        if(threat==null)return null;
-        var aim=threat.transform.position;
-        aim.x=Convert.ToSingle(Read(threat,"fX"));
-        aim.y=Convert.ToSingle(Read(threat,"fY"));
-        if(plantId==0)aim.y+=Convert.ToSingle(Read(threat,"fH"))*.25f;
-        // Mortar shells take time to arrive. Aim the impact at the lawn,
-        // slightly ahead of the visible zombie rather than at its head.
-        if(plantId==4)aim.x=Math.Max(aim.x-.35f,Camera.main.ViewportToWorldPoint(new Vector3(.035f,0,10)).x);
-        return ScreenPoint(aim,out point)?threat:null;
+        var enemies=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
+            ScreenPoint(z.transform.position,out _)).OrderBy(z=>z.transform.position.x).ToArray();
+        if(Int(plant,"ID")==4) {
+            // The original flight time is 1.05 seconds and its aim is clamped to range 1.
+            var range=Call(Read(plant,"attackRangeUIController"),"GetAttackRange",1);
+            var forecasts=enemies.Select(z=>new {Zombie=z, Position=(Vector3)Call(z,"GetPredictedPosition",1.05f)})
+                .OrderByDescending(z=>Int(z.Zombie,"gridX")<=2).ToArray();
+            foreach(var forecast in forecasts) {
+                var allowed=(Vector3)Call(range,"RestraintTargetPosition",forecast.Position);
+                if(Vector2.Distance(allowed,forecast.Position)>2f||!ScreenPoint(allowed,out point))continue;
+                return forecast.Zombie;
+            }
+            return null;
+        }
+
+        var skill=Read(plant,"skill");
+        int row=Int(plant,"GridY");
+        bool full=Int(skill,"chargedLayer")>=Int(skill,"maxChargedLayer");
+        foreach(var target in enemies) {
+            if(Int(plant,"ID")==0&&!full&&Int(target,"gridY")==row&&Int(target,"gridX")>4)continue;
+            var aim=target.transform.position;
+            aim.x=Convert.ToSingle(Read(target,"fX"));
+            aim.y=Convert.ToSingle(Read(target,"fY"));
+            if(Int(plant,"ID")==0)aim.y+=Convert.ToSingle(Read(target,"fH"))*.25f;
+            if(ScreenPoint(aim,out point))return target;
+        }
+        return null;
+    }
+
+    static Component campaignSkillPressed;
+    static int campaignSkillPressLayer, campaignAimClicks, observedMortar, observedMortarState;
+    static readonly List<CampaignShot> campaignShots=new List<CampaignShot>();
+
+    sealed class CampaignShot
+    {
+        public Component Plant, Target;
+        public int PlantInstance, TargetInstance, Sequence, Charges, Uses;
+        public float EndAt;
+        public string Before;
+    }
+
+    static string CombatHealth(Component enemy) => enemy==null?"absent":
+        "hp="+F(enemy,"healthPoint")+", armor="+F(enemy,"armor1Point")+"/"+F(enemy,"armor2Point")+
+        ", dying="+Bool(enemy,"isDying")+", dead="+Bool(enemy,"isDied");
+
+    static void ObserveCampaignShots(Component owner)
+    {
+        if(campaignSkillPressed!=null) {
+            string kind=owner==campaignSkillPressed?"CAMPAIGN_SKILL_AIM_ENTERED":
+                Int(Read(campaignSkillPressed,"skill"),"chargedLayer")<campaignSkillPressLayer?
+                "CAMPAIGN_SKILL_ACTIVATED_WITHOUT_AIM":"CAMPAIGN_SKILL_NO_AIM_OR_CHARGE_CHANGE";
+            Event(kind,Instance(campaignSkillPressed),0,0,"plant="+F(campaignSkillPressed,"ID")+
+                " state="+F(campaignSkillPressed,"state")+" input="+report.last_input_sequence);
+            if(owner!=campaignSkillPressed&&kind=="CAMPAIGN_SKILL_NO_AIM_OR_CHARGE_CHANGE") {
+                rejectedSkillPlant=Instance(campaignSkillPressed);
+                rejectedSkillUntil=Time.time+3f;
+            }
+            campaignSkillPressed=null;
+        }
+        for(int i=campaignShots.Count-1;i>=0;i--) {
+            var shot=campaignShots[i];
+            if(owner==shot.Plant&&Time.time<shot.EndAt)continue;
+            bool spent=shot.Plant!=null&&(Int(Read(shot.Plant,"skill"),"chargedLayer")<shot.Charges||
+                Int(shot.Plant,"numOfSkillBeenUsed")>shot.Uses);
+            if(spent&&Time.time<shot.EndAt)continue;
+            Event("CAMPAIGN_SKILL_SHOT_OBSERVED",shot.PlantInstance,shot.PlantInstance,shot.TargetInstance,
+                "input="+shot.Sequence+" plant="+F(shot.Plant,"ID")+" spent="+spent+
+                " target before ["+shot.Before+"] after ["+CombatHealth(shot.Target)+"]"+
+                " impact="+F(shot.Plant,"targetPosition"));
+            campaignShots.RemoveAt(i);
+        }
+        if(!Live(owner)) {
+            campaignAimClicks=0;
+            skillAimMoveRequested=false;
+        }
+        var mortar=All("Plant").FirstOrDefault(p=>Int(p,"ID")==4&&Bool(p,"isOnField"));
+        if(mortar==null)return;
+        int instance=Instance(mortar), state=Int(mortar,"state");
+        if(instance==observedMortar&&state==observedMortarState)return;
+        observedMortar=instance;
+        observedMortarState=state;
+        Event("CAMPAIGN_MORTAR_STATE",instance,0,0,"state="+state+
+            " timer="+F(mortar,"characteristicTicking")+"/"+F(mortar,"characteristicMaxTicking")+
+            " charge="+F(Read(mortar,"skill"),"chargedLayer"));
+    }
+
+    static void TrackCampaignShot(Component plant,Component target)
+    {
+        campaignShots.Add(new CampaignShot {
+            Plant=plant,Target=target,PlantInstance=Instance(plant),TargetInstance=Instance(target),
+            Sequence=report.last_input_sequence+1,Charges=Int(Read(plant,"skill"),"chargedLayer"),
+            Uses=Int(plant,"numOfSkillBeenUsed"),EndAt=Time.time+(Int(plant,"ID")==4?2.2f:1f),
+            Before=CombatHealth(target)
+        });
+    }
+
+    static bool PlayCampaignSkillDetail(object page,Component plant)
+    {
+        var button=Read(page,"skillButton") as Behaviour;
+        if(CampaignSkillAvailable(plant)&&!Visible(Read(page,"skillLock"))&&button!=null&&button.isActiveAndEnabled&&Equals(Call(button,"IsInteractable"),true)&&
+            CampaignSkillTarget(plant,out _)!=null) {
+            var point=UiPoint(button.gameObject);
+            bool settled=previousSkillButtonPoint.HasValue&&Vector2.Distance(previousSkillButtonPoint.Value,point)<8f;
+            previousSkillButtonPoint=point;
+            if(!settled)return false;
+            campaignSkillPressed=plant;
+            campaignSkillPressLayer=Int(Read(plant,"skill"),"chargedLayer");
+            Request(point,"activate ready campaign skill for plant "+F(plant,"ID"));
+            return true;
+        }
+        return plant!=null&&RequestWorld(plant.transform.position,"close detail and resume attending the board");
     }
 
     static MonoBehaviour NextCampaignSeed()
@@ -190,7 +295,7 @@ public static partial class GodsPVZGameplayAuditR28
         foreach(int row in lanes) {
             // Spread the sniper and the mortar across lanes. The original
             // sniper can manually cover an off-lane threat from anywhere.
-            if(Defense(row)==0&&Buy(4,row,2,1,3))return true;
+            if(Defense(row)==0&&Buy(4,row,3,2,4,1))return true;
         }
         return false;
     }
