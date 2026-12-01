@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -20,7 +21,7 @@ public static partial class GodsPVZGameplayAuditR28
     static MonoBehaviour rescueBox,rescuedUnit;
     static (Component Device,float Ice)[] rescueIce;
     static (Component Unit,float Health)[] rescueBlastTargets;
-    static int rescueSunBefore,rescueCharge;
+    static int rescueSunBefore,rescueCharge,rescueSkillUses;
     static bool rescueWasOngoing,rescueWasSuper;
     static float rescueBoardTime;
 
@@ -50,6 +51,7 @@ public static partial class GodsPVZGameplayAuditR28
     static void StartRescueProfile() {
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||CurrentSave()!=null)
             throw new InvalidOperationException("Expected an isolated first-play profile");
+        File.WriteAllText(Path.Combine(Folder,"RESCUE-SAVE-PATH.txt"),MenuSavePath());
         rescueLevel=Int32.Parse(Environment.GetEnvironmentVariable("GODSPVZ_RESCUE_LEVEL"),CultureInfo.InvariantCulture);
         rescuePlant=RescuePlant[rescueLevel-1];
         report.level=rescueLevel;
@@ -132,6 +134,7 @@ public static partial class GodsPVZGameplayAuditR28
             if(rescueStep==RescueStep.Enter) { StartRescueProfile();return; }
             var prep=Find("PrepareUIController");
             var board=Find("Board");
+            if(Bool(board,"isFailed"))throw new InvalidOperationException("A normal battle loss interrupted "+RescueDetail());
             switch(rescueStep) {
                 case RescueStep.Choose:
                     if(prep==null)return;
@@ -251,6 +254,7 @@ public static partial class GodsPVZGameplayAuditR28
                     rescueCharge=Int(skill,"chargedLayer");
                     if(rescueCharge<1&&Int(skill,"ChargeType")!=3)return;
                     rescueWasOngoing=Bool(rescuedUnit,"skillOngoing");
+                    rescueSkillUses=Int(rescuedUnit,"numOfSkillBeenUsed");
                     rescueWasSuper=Bool(rescuedUnit,"supperHit");
                     if(!Bool(board,"onDetailPage")) {
                         Call(board,"Unfold_DetailPage",rescuedUnit,true);
@@ -273,10 +277,11 @@ public static partial class GodsPVZGameplayAuditR28
                     }
                     int layers=Int(activeSkill,"chargedLayer");
                     bool ongoing=Bool(rescuedUnit,"skillOngoing"),super=Bool(rescuedUnit,"supperHit");
-                    if(layers>=rescueCharge&&ongoing==rescueWasOngoing&&super==rescueWasSuper)return;
+                    int uses=Int(rescuedUnit,"numOfSkillBeenUsed");
+                    if(uses<=rescueSkillUses&&layers>=rescueCharge&&ongoing==rescueWasOngoing&&super==rescueWasSuper)return;
                     CheckNow("rescued_plant_skill_commits_after_actual_input",true,
                         "ID "+rescuePlant+" skill="+F(activeSkill,"ID")+" layers "+rescueCharge+" -> "+layers+
-                        " ongoing="+ongoing+" super="+super);
+                        " uses "+rescueSkillUses+" -> "+uses+" ongoing="+ongoing+" super="+super);
                     report.skill_shots++;
                     Screenshot("rescue-"+rescueLevel+"-skill");
                     bool pass=report.runtime_errors.Count==0&&report.checks.Where(c=>!c.name.StartsWith("os_click_observed_")).All(c=>c.pass);

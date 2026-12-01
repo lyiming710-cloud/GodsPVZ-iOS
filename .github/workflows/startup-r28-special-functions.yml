@@ -470,9 +470,16 @@ jobs:
         if [ "$GODSPVZ_MENU_CASES" = rescue_progression ]; then
           for level in 1 2 3 4; do
             export GODSPVZ_RESCUE_LEVEL="$level"
-            export XDG_CONFIG_HOME="$OUT/rescue-profiles/$level"
-            mkdir -p "$XDG_CONFIG_HOME"
-            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-rescue-$level" || result=$?
+            run="$OUT/desktop-rescue-$level"
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$run" || result=$?
+            if [ -f "$run/RESCUE-SAVE-PATH.txt" ]; then
+              save_path="$(cat "$run/RESCUE-SAVE-PATH.txt")"
+              case "$save_path" in
+                "$HOME"/.config/unity3d/*/PlayerSaves.json)
+                  if [ -f "$save_path" ]; then mv -- "$save_path" "$run/RESCUE-TEST-SAVE.json"; fi ;;
+                *) printf 'Unexpected disposable profile path: %s\n' "$save_path"; exit 68 ;;
+              esac
+            fi
           done
           exit "$result"
         fi
