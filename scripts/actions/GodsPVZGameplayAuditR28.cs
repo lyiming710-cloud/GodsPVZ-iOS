@@ -681,6 +681,7 @@ public static partial class GodsPVZGameplayAuditR28
             return subject!=null&&RequestWorld(subject.transform.position,"close the battle plant detail");
         }
         previousSkillButtonPoint=null;
+        if(CampaignCombat&&CampaignLevel==3&&!plants.Any(p=>Int(p,"ID")==0)&&BuyCampaignPlant(board,plants,sniperOnly:true))return true;
         var charged=CampaignCombat
             ?plants.Where(p=>CampaignSkillAvailable(p)&&CampaignWantsSkill(p))
                 .OrderByDescending(p=>Bool(Read(p,"skill"),"needManualSeek")).FirstOrDefault()

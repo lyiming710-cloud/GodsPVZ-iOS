@@ -227,7 +227,7 @@ public static partial class GodsPVZGameplayAuditR28
         campaignShots.Add(new CampaignShot {
             Plant=plant,Target=target,PlantInstance=Instance(plant),TargetInstance=Instance(target),
             Sequence=report.last_input_sequence+1,Charges=Int(Read(plant,"skill"),"chargedLayer"),
-            Uses=Int(plant,"numOfSkillBeenUsed"),EndAt=Time.time+(Int(plant,"ID")==4?2.2f:1f),
+            Uses=Int(plant,"numOfSkillBeenUsed"),EndAt=Time.time+(Int(plant,"ID")==4?4.8f:1f),
             Before=CombatHealth(target)
         });
     }
@@ -292,7 +292,7 @@ public static partial class GodsPVZGameplayAuditR28
         return true;
     }
 
-    static bool BuyCampaignPlant(MonoBehaviour board,MonoBehaviour[] plants)
+    static bool BuyCampaignPlant(MonoBehaviour board,MonoBehaviour[] plants,bool sniperOnly=false)
     {
         var enemyManager=Read(board,"enemyManager");
         int wave=Int(enemyManager,"theWave");
@@ -324,6 +324,14 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
+        if(sniperOnly) {
+            // Buy the first affordable defense before spending another input on sun.
+            // Follow the lane of the nearest active threat, including the opening wave.
+            foreach(int row in lanes)
+                if(Buy(0,row,1,2,3))return true;
+            return false;
+        }
+
         // A cherry is an emergency response. Spend on it when several visible
         // zombies share a lane and its regular defenders are getting overrun.
         foreach(int row in lanes) {
@@ -334,21 +342,21 @@ public static partial class GodsPVZGameplayAuditR28
         // defenders and away from the currently most threatened lanes.
         int sunflowers=plants.Count(p=>Int(p,"ID")==1);
         if(sunflowers<2&&enemies.All(z=>Int(z,"gridX")>3)) {
-            foreach(int row in opening.OrderBy(Threat).ThenByDescending(Defense))
+            var economyLanes=CampaignLevel==3?new[]{4,2,3,1,5}:opening;
+            foreach(int row in economyLanes.OrderBy(Threat).ThenByDescending(Defense))
                 if(!plants.Any(p=>Int(p,"ID")==1&&Int(p,"GridY")==row)&&Buy(1,row,1,2))return true;
         }
-        // The original 1-3 sends two armed flag bearers down the middle.
-        if(CampaignLevel==3&&!plants.Any(p=>Int(p,"ID")==0)) {
-            int lane=report.battle_attempts==1?3:2;
-            if(Buy(0,lane,2,1,3))return true;
+        if(CampaignLevel==3) {
+            if(!plants.Any(p=>Int(p,"ID")==0)) {
+                foreach(int row in lanes)
+                    if(Buy(0,row,1,2,3))return true;
+            }
+            foreach(int row in new[]{3,2,4,1})
+                if(Buy(4,row,2,1,3))return true;
+            return false;
         }
         foreach(int row in lanes) {
             if(Defense(row)==0&&Buy(0,row,2,1,3))return true;
-        }
-        if(CampaignLevel==3) {
-            foreach(int row in new[]{3,2,4,1}.OrderBy(Defense))
-                if(Buy(4,row,3,2,4,1))return true;
-            return false;
         }
         foreach(int row in lanes) {
             // Spread the sniper and the mortar across lanes. The original
