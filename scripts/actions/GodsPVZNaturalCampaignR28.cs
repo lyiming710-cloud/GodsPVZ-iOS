@@ -238,6 +238,15 @@ public static partial class GodsPVZGameplayAuditR28
         if(CampaignSkillAvailable(plant)&&!Visible(Read(page,"skillLock"))&&button!=null&&button.isActiveAndEnabled&&Equals(Call(button,"IsInteractable"),true)&&
             CampaignWantsSkill(plant)) {
             var point=UiPoint(button.gameObject);
+            // A low combat wheel can overlap the progress bar at its center.
+            // Use the exposed upper area of the same UI button in that case.
+            if(point.y<Screen.height*.075f&&button.transform is RectTransform rect) {
+                var canvas=button.GetComponentInParent<Canvas>();
+                var camera=canvas==null||canvas.renderMode==RenderMode.ScreenSpaceOverlay?null:canvas.worldCamera;
+                var area=rect.rect;
+                var upper=rect.TransformPoint(new Vector3(area.center.x,Mathf.Lerp(area.center.y,area.yMax,.72f),0));
+                point=RectTransformUtility.WorldToScreenPoint(camera,upper);
+            }
             bool settled=previousSkillButtonPoint.HasValue&&Vector2.Distance(previousSkillButtonPoint.Value,point)<8f;
             previousSkillButtonPoint=point;
             if(!settled)return false;
@@ -329,9 +338,17 @@ public static partial class GodsPVZGameplayAuditR28
                 if(!plants.Any(p=>Int(p,"ID")==1&&Int(p,"GridY")==row)&&Buy(1,row,1,2))return true;
         }
         // The original 1-3 sends two armed flag bearers down the middle.
-        if(CampaignLevel==3&&!plants.Any(p=>Int(p,"ID")==0)&&Buy(0,3,2,1,3))return true;
+        if(CampaignLevel==3&&!plants.Any(p=>Int(p,"ID")==0)) {
+            int lane=report.battle_attempts==1?3:2;
+            if(Buy(0,lane,2,1,3))return true;
+        }
         foreach(int row in lanes) {
             if(Defense(row)==0&&Buy(0,row,2,1,3))return true;
+        }
+        if(CampaignLevel==3) {
+            foreach(int row in new[]{3,2,4,1}.OrderBy(Defense))
+                if(Buy(4,row,3,2,4,1))return true;
+            return false;
         }
         foreach(int row in lanes) {
             // Spread the sniper and the mortar across lanes. The original
