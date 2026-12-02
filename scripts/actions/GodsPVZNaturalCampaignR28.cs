@@ -481,6 +481,10 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
+        if(SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)) {
+            foreach(int row in new[]{3,2,4,1,5})
+                if(Buy(SwordSupportId,row,3,2,4))return true;
+        }
         if(sniperOnly) {
             // Buy the first affordable defense before spending another input on sun.
             // Follow the lane of the nearest active threat, including the opening wave.

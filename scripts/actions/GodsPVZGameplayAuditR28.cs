@@ -605,8 +605,8 @@ public static partial class GodsPVZGameplayAuditR28
                 return true;
             }
         }
-        if(HandleNormalModal())return true;
         if(ClaimCampaignSupport(board))return true;
+        if(HandleNormalModal())return true;
         if(!Bool(board,"gameStart")||Bool(board,"gamePause"))return false;
         if(Bool(board,"isFinished"))return CollectLevelAward(board);
 
@@ -700,7 +700,9 @@ public static partial class GodsPVZGameplayAuditR28
             return subject!=null&&RequestWorld(subject.transform.position,"close the battle plant detail");
         }
         previousSkillButtonPoint=null;
-        if(CampaignCombat&&CampaignLevel==3&&!plants.Any(p=>Int(p,"ID")==0)&&BuyCampaignPlant(board,plants,sniperOnly:true))return true;
+        bool openingWithSupport=SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId);
+        if(CampaignCombat&&CampaignLevel==3&&!openingWithSupport&&!plants.Any(p=>Int(p,"ID")==0)&&
+            BuyCampaignPlant(board,plants,sniperOnly:true))return true;
         var charged=CampaignCombat
             ?plants.Where(p=>CampaignSkillAvailable(p)&&CampaignWantsSkill(p))
                 .OrderByDescending(p=>SupportCampaign&&AuditedOwnPlantIds.Contains(Int(p,"ID"))&&!campaignVerifiedSkills.Contains(Int(p,"ID")))
