@@ -410,7 +410,7 @@ jobs:
             fi
           fi
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
-          cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZNaturalCampaignR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZRescueAuditR28.cs scripts/actions/GodsPVZPauseSupportAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
+          cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZNaturalCampaignR28.cs scripts/actions/GodsPVZCampaignSupportR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZRescueAuditR28.cs scripts/actions/GodsPVZPauseSupportAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
         fi
         "$UNITY" -batchmode -nographics -quit -projectPath "$PROJECT" -logFile "$OUT/evidence/special-prefab-import.log"
     - name: Run one real Unity special-functions batch on original prefab clones
@@ -464,7 +464,7 @@ jobs:
 
         '
     - name: Download the naturally earned Adventure checkpoint
-      if: inputs.desktop_play && (inputs.cases == 'natural_campaign_resume_2' || inputs.cases == 'natural_campaign_resume_3' || inputs.cases == 'natural_campaign_sniper_probe')
+      if: inputs.desktop_play && (inputs.cases == 'natural_campaign_resume_2' || inputs.cases == 'natural_campaign_resume_3' || inputs.cases == 'natural_campaign_sniper_probe' || inputs.cases == 'natural_campaign_support_3')
       uses: actions/download-artifact@v4
       with:
         github-token: ${{ github.token }}
@@ -489,7 +489,7 @@ jobs:
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
         if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_play ] && [[ "$GODSPVZ_MENU_CASES" = natural_campaign_* ]]; then
           levels="1 2 3 4"
-          if [[ "$GODSPVZ_MENU_CASES" = natural_campaign_resume_3 || "$GODSPVZ_MENU_CASES" = natural_campaign_sniper_probe ]]; then
+          if [[ "$GODSPVZ_MENU_CASES" = natural_campaign_resume_3 || "$GODSPVZ_MENU_CASES" = natural_campaign_sniper_probe || "$GODSPVZ_MENU_CASES" = natural_campaign_support_3 ]]; then
             levels="3"
             if [ "$GODSPVZ_MENU_CASES" = natural_campaign_resume_3 ]; then levels="3 4"; fi
             earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-2/NATURAL-CAMPAIGN-SAVE.json"
@@ -498,6 +498,20 @@ jobs:
             levels="2 3 4"
             earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-1/NATURAL-CAMPAIGN-SAVE.json"
             printf '%s  %s\n' b26566eb910fef9886546cf470b07d776a7bd17b1f06607b454e2dab70469930 "$earned" | sha256sum --check
+          fi
+          if [ "$GODSPVZ_MENU_CASES" = natural_campaign_support_3 ]; then
+            python3 - "$earned" "$OUT/support-replay-save.json" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          source, output = map(Path, sys.argv[1:])
+          data = json.loads(source.read_text(encoding="utf-8-sig"))
+          profile = next(p for p in data["saveList"] if p["playerName"] == data["defaultPlayerName"])
+          profile["adventureLevel"] = 5
+          output.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+          PY
+            earned="$OUT/support-replay-save.json"
           fi
           for level in $levels; do
             GODSPVZ_CAMPAIGN_EARNED_CHECKPOINT="${earned:-}" GODSPVZ_CAMPAIGN_LEVEL="$level" xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$OUT/desktop-campaign-$level"

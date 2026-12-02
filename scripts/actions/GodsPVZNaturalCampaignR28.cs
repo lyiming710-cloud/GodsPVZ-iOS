@@ -8,7 +8,7 @@ public static partial class GodsPVZGameplayAuditR28
 {
     const string CampaignName="R28-Natural-Campaign";
     static bool NaturalCampaign => DesktopPlay &&
-        (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2"||CampaignCase=="natural_campaign_resume_3"||SniperProbe);
+        (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2"||CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign);
     static bool SniperProbe => DesktopPlay && CampaignCase=="natural_campaign_sniper_probe";
     static string CampaignCase => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES");
     static int CampaignLevel => int.Parse(Environment.GetEnvironmentVariable("GODSPVZ_CAMPAIGN_LEVEL"));
@@ -47,9 +47,10 @@ public static partial class GodsPVZGameplayAuditR28
         var save=CurrentSave();
         report.player_name=F(save,"playerName");
         report.save_level_before=Int(save,"adventureLevel");
-        RequireObserved("normal_campaign_progression",
-            report.player_name==CampaignName&&report.save_level_before==CampaignLevel,
-            "player="+report.player_name+" unlocked="+report.save_level_before+" expected="+CampaignLevel);
+        int expectedProgress=SupportCampaign?5:CampaignLevel;
+        RequireObserved(SupportCampaign?"support_replay_profile_loaded":"normal_campaign_progression",
+            report.player_name==CampaignName&&report.save_level_before==expectedProgress,
+            "player="+report.player_name+" unlocked="+report.save_level_before+" expected="+expectedProgress);
         var config=Path.Combine(Application.streamingAssetsPath,"jsons/BoardData/Config/Adventure",CampaignLevel+".json");
         report.original_config_sha256=Sha(config);
     }
@@ -63,7 +64,7 @@ public static partial class GodsPVZGameplayAuditR28
     }
 
     static bool CampaignUpgradeBeforeEntry => CampaignLevel==2||
-        (CampaignLevel==3&&(CampaignCase=="natural_campaign_resume_3"||SniperProbe));
+        (CampaignLevel==3&&(CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign));
 
     static Action[] CampaignUpgrades()
     {
@@ -408,6 +409,7 @@ public static partial class GodsPVZGameplayAuditR28
             campaignSkillPressed=plant;
             campaignSkillPressLayer=Int(Read(plant,"skill"),"chargedLayer");
             campaignSkillPressUses=Int(plant,"numOfSkillBeenUsed");
+            if(!Bool(Read(plant,"skill"),"needManualSeek"))TrackCampaignSkillEffect(plant,null);
             Request(point,"activate ready campaign skill for plant "+F(plant,"ID"));
             return true;
         }
@@ -498,7 +500,7 @@ public static partial class GodsPVZGameplayAuditR28
         int sunflowers=plants.Count(p=>Int(p,"ID")==1);
         bool saveForSniper=CampaignLevel==3&&report.battle_attempts==1&&
             !plants.Any(p=>Int(p,"ID")==0);
-        if(!saveForSniper&&sunflowers<2&&enemies.All(z=>Int(z,"gridX")>3)) {
+        if(!saveForSniper&&sunflowers<(SupportCampaign?1:2)&&enemies.All(z=>Int(z,"gridX")>3)) {
             var economyLanes=CampaignLevel==3?new[]{4,2,3,1,5}:opening;
             foreach(int row in economyLanes.OrderBy(Threat).ThenByDescending(Defense))
                 if(!plants.Any(p=>Int(p,"ID")==1&&Int(p,"GridY")==row)&&Buy(1,row,1,2))return true;
@@ -507,6 +509,11 @@ public static partial class GodsPVZGameplayAuditR28
             if(!plants.Any(p=>Int(p,"ID")==0)) {
                 foreach(int row in lanes)
                     if(Buy(0,row,1,2,3))return true;
+            }
+            if(SupportCampaign&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)&&
+                (wave>=4||plants.Any(p=>Int(p,"ID")==4))) {
+                foreach(int row in new[]{3,2,4,1,5})
+                    if(Buy(SwordSupportId,row,3,2,4))return true;
             }
             foreach(int row in new[]{3,2,4,1})
                 if(Buy(4,row,2,1,3))return true;

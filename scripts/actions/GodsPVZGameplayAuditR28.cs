@@ -286,6 +286,7 @@ public static partial class GodsPVZGameplayAuditR28
             }
         }
         if(!Bool(b,"gameStart"))return;
+        if(SupportCampaign)ObserveCampaignOwnSkills();
         if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));}
         report.observed_game_seconds=Time.time-report.board_start_time;
         if(DesktopBattle)ObserveBattleVisuals(b);
@@ -388,11 +389,14 @@ public static partial class GodsPVZGameplayAuditR28
         if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Gameplay candidate hash mismatch");
         report=new Report{candidate_sha256=Expected,workflow_head=Environment.GetEnvironmentVariable("GITHUB_SHA")};Save();
         if(DesktopUi){
-            report.scope=SniperProbe?"REAL_UNITY_SNIPER_DISPATCH_OBSERVATION_BUILD":DesktopMenu?"REAL_UNITY_MAIN_MENU_WITH_DISPOSABLE_UNLOCKED_PROFILE_AND_XTEST":
+            report.scope=SupportCampaign?"REAL_UNITY_SUPPORTED_ADVENTURE_REPLAY_AND_OWN_SKILL_EFFECTS":
+                SniperProbe?"REAL_UNITY_SNIPER_DISPATCH_OBSERVATION_BUILD":DesktopMenu?"REAL_UNITY_MAIN_MENU_WITH_DISPOSABLE_UNLOCKED_PROFILE_AND_XTEST":
                 DesktopPlay?"REAL_UNITY_ADVENTURE_PLAYTHROUGH_WITH_OS_MOUSE_INPUT":
                 FollowupPlay?"REAL_UNITY_RESTORED_PROFILE_NEXT_LEVEL_PLAY":
                 ReloadSave?"REAL_UNITY_RESTART_AND_SAVE_RELOAD":"REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
-            report.entry_route=SniperProbe?"Earned Adventure 1-3 checkpoint, normal menu and combat UI input":
+            if(SupportCampaign)report.limits.Add("The earned 1-3 profile was copied with adventure progress 5 to open the original support UI. Replay loads original Adventure 3 directly; the battle uses desktop input.");
+            report.entry_route=SupportCampaign?"Original Adventure 1-3 replay with original pause Help support":
+                SniperProbe?"Earned Adventure 1-3 checkpoint, normal menu and combat UI input":
                 NaturalCampaign?"New profile and normal Adventure entry by physical UI input; each previous level completed on the same profile":
                 DesktopMenu?"Original main menu; disposable test profile with unlocked content and progression materials":
                 ReloadSave?"Existing profile loaded by game startup":"Live main menu and Adventure screen buttons; fresh save via the game's save API";
@@ -569,7 +573,7 @@ public static partial class GodsPVZGameplayAuditR28
     static bool PlayBattleTurn(MonoBehaviour board) {
         if(board==null)return false;
         if(report.level<0&&NaturalCampaign) {
-            RequireObserved("campaign_board_matches_normal_unlock",Int(board,"level")==CampaignLevel,"board="+F(board,"level")+" unlocked="+CampaignLevel);
+            RequireObserved(SupportCampaign?"support_replays_original_level":"campaign_board_matches_normal_unlock",Int(board,"level")==CampaignLevel,"board="+F(board,"level")+" unlocked="+CampaignLevel);
             var manager=Read(board,"enemyManager");
             report.configured_flags=Int(manager,"flagsNum");
             report.configured_waves=Int(manager,"wavesNum");
@@ -602,6 +606,7 @@ public static partial class GodsPVZGameplayAuditR28
             }
         }
         if(HandleNormalModal())return true;
+        if(ClaimCampaignSupport(board))return true;
         if(!Bool(board,"gameStart")||Bool(board,"gamePause"))return false;
         if(Bool(board,"isFinished"))return CollectLevelAward(board);
 
@@ -621,7 +626,8 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(skillOwner!=null) {
             if(TrySniperEmptyControl(mouse,skillOwner))return true;
-            if(SniperWaitForCamera&&Int(skillOwner,"ID")==0&&SniperCameraInTransition(board))return true;
+            if((SniperWaitForCamera||(SupportCampaign&&!campaignVerifiedSkills.Contains(0)))&&
+                Int(skillOwner,"ID")==0&&SniperCameraInTransition(board))return true;
             var target=SkillTarget(skillOwner,out var aimPoint);
             if(target==null||(CampaignCombat&&campaignAimClicks>=2)) {
                 if(!CampaignCombat)return false;
@@ -663,6 +669,7 @@ public static partial class GodsPVZGameplayAuditR28
             aimedZombie=Instance(target);
             layersBeforeShot=Int(Read(skillOwner,"skill"),"chargedLayer");
             if(CampaignCombat){TrackCampaignShot(skillOwner,target);campaignAimClicks++;}
+            TrackCampaignSkillEffect(skillOwner,target);
             Request(aimPoint,"aim the charged plant skill at zombie "+aimedZombie+" row "+Int(target,"gridY"),keepCursor:clickAtReticle);
             return true;
         }
@@ -696,7 +703,8 @@ public static partial class GodsPVZGameplayAuditR28
         if(CampaignCombat&&CampaignLevel==3&&!plants.Any(p=>Int(p,"ID")==0)&&BuyCampaignPlant(board,plants,sniperOnly:true))return true;
         var charged=CampaignCombat
             ?plants.Where(p=>CampaignSkillAvailable(p)&&CampaignWantsSkill(p))
-                .OrderByDescending(p=>Bool(Read(p,"skill"),"needManualSeek")).FirstOrDefault()
+                .OrderByDescending(p=>SupportCampaign&&AuditedOwnPlantIds.Contains(Int(p,"ID"))&&!campaignVerifiedSkills.Contains(Int(p,"ID")))
+                .ThenByDescending(p=>Bool(Read(p,"skill"),"needManualSeek")).FirstOrDefault()
             :plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&Int(Read(p,"skill"),"chargedLayer")>0&&
                 !Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
         if(plants.Length>0&&(charged!=null||(!tutorialPlantOpened&&(!NaturalCampaign||CampaignLevel==1)))) {
@@ -731,11 +739,13 @@ public static partial class GodsPVZGameplayAuditR28
         Event("ACTUAL_GAME_LOSS_OBSERVED",Instance(board),0,0,"Natural loss on attempt "+report.battle_attempts);
         var retry=Int(Find("Window_Q"),"Q")==3?Callback("Yes","Window_Q"):null;
         if(!DesktopPlay||report.battle_attempts>=2||retry==null) {
+            if(SupportCampaign)CheckSupportReplayOutcome();
             Finish(false,"ACTUAL_GAME_LOSS_OBSERVED");
             return;
         }
         restartedBoard=Instance(board);
         if(CampaignCombat){campaignSkillPressed=null;campaignShots.Clear();campaignAimClicks=0;}
+        if(SupportCampaign)campaignEffects.Clear();
         report.battle_attempts++;
         report.level=-1;
         report.board_started=false;
@@ -842,7 +852,11 @@ public static partial class GodsPVZGameplayAuditR28
                 if(DesktopPlay)next=36;
                 break;
             case 28:action="Click Adventure on MainMenu";Click("AdventureButtonOnClick","MainUIController","open adventure menu");break;
-            case 29:action="Click the normal Adventure entry button";Click("Enter_Adventure","AdventureScreen","enter current unlocked adventure level");next=2;break;
+            case 29:
+                action=SupportCampaign?"Enter the original Adventure 1-3 replay":"Click the normal Adventure entry button";
+                if(SupportCampaign)EnterSupportReplay();
+                else Click("Enter_Adventure","AdventureScreen","enter current unlocked adventure level");
+                next=2;break;
             case 30:
                 action="Observe pause and click Resume";
                 RequireObserved("pause_menu_visible_from_mouse",Bool(Find("Board"),"gamePause")&&Visible(Read(Find("Board"),"menu")),"board pause state and menu");
@@ -910,13 +924,17 @@ public static partial class GodsPVZGameplayAuditR28
                 Screenshot("settlement");
                 report.save_level_after=Int(CurrentSave(),"adventureLevel");
                 report.disk_save_level=DiskSaveLevel(report.player_name);
-                RequireObserved("natural_win_and_saved_adventure_progress",report.whole_level_completed&&report.plant_count_increased_after_input&&report.save_level_after==report.save_level_before+1&&report.disk_save_level==report.save_level_after,"won="+report.whole_level_completed+" planted="+report.plant_count_increased_after_input+" progress="+report.save_level_before+" -> "+report.save_level_after+" disk="+report.disk_save_level);
-                if(NaturalCampaign)SaveCampaignCheckpoint();
+                if(SupportCampaign)CheckSupportReplayOutcome();
+                else {
+                    RequireObserved("natural_win_and_saved_adventure_progress",report.whole_level_completed&&report.plant_count_increased_after_input&&report.save_level_after==report.save_level_before+1&&report.disk_save_level==report.save_level_after,"won="+report.whole_level_completed+" planted="+report.plant_count_increased_after_input+" progress="+report.save_level_before+" -> "+report.save_level_after+" disk="+report.disk_save_level);
+                    if(NaturalCampaign)SaveCampaignCheckpoint();
+                }
                 // An occasional missed click is a player action. Natural victory and
                 // save advancement were already required above.
                 bool won=report.checks.All(c=>c.pass||(NaturalCampaign&&
                     c.name.StartsWith("os_click_observed_",StringComparison.Ordinal)))&&report.runtime_errors.Count==0;
-                Finish(won,won?"DESKTOP_ADVENTURE_WON_AND_SAVED":"DESKTOP_ADVENTURE_COMPLETED_WITH_ERRORS");return;
+                Finish(won,SupportCampaign?(won?"SUPPORTED_REPLAY_WON_AND_OWN_SKILLS_VERIFIED":"SUPPORTED_REPLAY_SETTLED_WITH_INCOMPLETE_EVIDENCE"):
+                    won?"DESKTOP_ADVENTURE_WON_AND_SAVED":"DESKTOP_ADVENTURE_COMPLETED_WITH_ERRORS");return;
             case 41:
                 action="Use the earned level rewards to upgrade the sniper through its almanac controls";
                 next=ApplyEarnedCampaignUpgrades()?28:41;break;

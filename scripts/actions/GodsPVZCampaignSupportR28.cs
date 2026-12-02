@@ -1,0 +1,205 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Linq.Expressions;
+using System.Reflection;
+using UnityEngine;
+
+public static partial class GodsPVZGameplayAuditR28
+{
+    static bool SupportCampaign => DesktopPlay && CampaignCase=="natural_campaign_support_3";
+    enum CampaignSupportStep { Pause, Help, Claim, Back, Resume, Done }
+    static CampaignSupportStep campaignSupportStep;
+    static int campaignSupportBoard;
+    static readonly HashSet<int> campaignVerifiedSkills=new HashSet<int>();
+
+    static void EnterSupportReplay()
+    {
+        var entry=TypeNamed("GlobalStaticVars").GetMethods(BF)
+            .Single(m=>m.IsStatic&&m.Name=="EnterBoard"&&m.GetParameters().Length==3);
+        entry.Invoke(null,new object[]{Enum.Parse(entry.GetParameters()[0].ParameterType,"Adventure"),3,null});
+    }
+
+    static bool ClaimCampaignSupport(MonoBehaviour board)
+    {
+        if(!SupportCampaign)return false;
+        if(campaignSupportBoard!=Instance(board)) {
+            campaignSupportBoard=Instance(board);
+            campaignSupportStep=CampaignSupportStep.Pause;
+        }
+        switch(campaignSupportStep) {
+            case CampaignSupportStep.Pause:
+                if(!Bool(board,"gameStart")||Bool(board,"gamePause"))return false;
+                Click("ButtonDown_Menu","Board","pause to claim the game's Starfruit support");
+                break;
+            case CampaignSupportStep.Help:
+                if(!Bool(board,"gamePause"))return true;
+                Click("ChangePart","OptionsMenu_UIController","open Help in the paused live battle");
+                break;
+            case CampaignSupportStep.Claim:
+                var options=Find("OptionsMenu_UIController");
+                if(!Visible(Read(options,"helpPart")))return true;
+                var preview=Read(options,"supportCard");
+                RequireObserved("campaign_starfruit_support_available",Visible(Read(options,"supportPart"))&&
+                    Int(preview,"plantID")==SwordSupportId,"progress="+report.save_level_before+" plant="+F(preview,"plantID"));
+                Screenshot("campaign-support-in-help");
+                Click("Support","OptionsMenu_UIController","claim the original Sword Immortal Starfruit");
+                break;
+            case CampaignSupportStep.Back:
+                var card=SupportCardOnBank();
+                RequireObserved("campaign_starfruit_awarded_once",Bool(board,"plantSupport")&&card!=null,
+                    "original support card="+Instance(card)+" sun price="+F(card,"sunPrice"));
+                Click("ChangePart","OptionsMenu_UIController","return from Help after claiming support");
+                break;
+            case CampaignSupportStep.Resume:
+                if(Visible(Read(Find("OptionsMenu_UIController"),"helpPart")))return true;
+                Click("GameContinue_menu","Board","resume the original level");
+                break;
+            case CampaignSupportStep.Done:
+                return false;
+        }
+        campaignSupportStep++;
+        return true;
+    }
+
+    sealed class CampaignSkillEffect
+    {
+        public Component Source, Target, Shell;
+        public int Sequence, Uses, PreviousLayers;
+        public float Requested, Fired, CallbackValue, Health, Armor;
+        public bool CallbackMatches, ProductObserved, DamageObserved;
+        public HashSet<int> ExistingProducts;
+    }
+
+    static readonly Dictionary<int,CampaignSkillEffect> campaignEffects=new Dictionary<int,CampaignSkillEffect>();
+    static IDictionary campaignSkillFunctions;
+    static readonly int[] AuditedOwnPlantIds={0,1,4};
+
+    static void InstallCampaignSkillObservers()
+    {
+        var table=(IDictionary)TypeNamed("SkillManager").GetField("dictionary_Function",BF).GetValue(null);
+        if(ReferenceEquals(table,campaignSkillFunctions))return;
+        campaignSkillFunctions=table;
+        foreach(int id in new[]{1,4,13}) {
+            var original=(Delegate)table[id];
+            var callbackType=original.GetType();
+            var args=callbackType.GetMethod("Invoke").GetParameters().Select(p=>Expression.Parameter(p.ParameterType,p.Name)).ToArray();
+            var observe=typeof(GodsPVZGameplayAuditR28).GetMethod(nameof(ObserveCampaignSkillCallback),BF);
+            var measure=typeof(GodsPVZGameplayAuditR28).GetMethod(nameof(CampaignSkillValue),BF);
+            var source=Expression.Convert(args[0],typeof(Component));
+            var target=Expression.Convert(args[1],typeof(Component));
+            var damage=Expression.Convert(args[3],typeof(object));
+            var before=Expression.Variable(typeof(float),"before");
+            var body=Expression.Block(new[]{before},
+                Expression.Assign(before,Expression.Call(measure,source,damage)),
+                Expression.Invoke(Expression.Constant(original,callbackType),args),
+                Expression.Call(observe,source,target,damage,before));
+            table[id]=Expression.Lambda(callbackType,body,args).Compile();
+        }
+    }
+
+    static float CampaignSkillValue(Component source,object damage) =>
+        Int(source,"ID")==1?Number(source,"attackIntervalCountdown"):Number(damage,"damagePoint");
+
+    static void TrackCampaignSkillEffect(Component source,Component target)
+    {
+        if(!SupportCampaign||!AuditedOwnPlantIds.Contains(Int(source,"ID")))return;
+        int id=Instance(source);
+        if(campaignEffects.ContainsKey(id))return;
+        campaignEffects[id]=new CampaignSkillEffect {
+            Source=source, Target=target, Sequence=report.last_input_sequence+1,
+            Uses=Int(source,"numOfSkillBeenUsed"), PreviousLayers=Int(Read(source,"skill"),"chargedLayer"),
+            Requested=Time.time, Fired=-1,
+            Health=Number(target,"healthPoint"), Armor=SupportArmor(target),
+            ExistingProducts=new HashSet<int>(All(Int(source,"ID")==1?"Project":"Projectile").Select(Instance))
+        };
+    }
+
+    static void ObserveCampaignSkillCallback(Component plant,Component zombie,object damage,float before)
+    {
+        if(!campaignEffects.TryGetValue(Instance(plant),out var effect))return;
+        int id=Int(plant,"ID");
+        var values=(float[])Read(Read(plant,"skill"),"value_float");
+        float expected=id==1?2.4f/(values[0]-2f):before*values[0];
+        float actual=CampaignSkillValue(plant,damage);
+        bool matched=Mathf.Abs(expected-actual)<.01f&&(id==1||before>0f);
+        effect.CallbackMatches|=matched;
+        effect.CallbackValue=actual;
+        if(id==0&&Live(zombie)) {
+            effect.Target=zombie;
+            effect.Health=Number(zombie,"healthPoint");
+            effect.Armor=SupportArmor(zombie);
+        }
+        Event("CAMPAIGN_SKILL_ORIGINAL_CALLBACK",Instance(plant),Instance(plant),Instance(zombie),
+            "input="+effect.Sequence+" plant="+id+" before="+before+" expected="+expected+" actual="+actual+" match="+matched);
+    }
+
+    static void ObserveCampaignOwnSkills()
+    {
+        InstallCampaignSkillObservers();
+        foreach(var item in campaignEffects.ToArray()) {
+            var effect=item.Value;
+            var source=effect.Source;
+            int id=Int(source,"ID");
+            if(effect.Fired<0&&Int(source,"numOfSkillBeenUsed")>effect.Uses) {
+                effect.Fired=Time.time;
+                Event("CAMPAIGN_OWN_SKILL_CAST",item.Key,item.Key,Instance(effect.Target),
+                    "input="+effect.Sequence+" plant="+id+" uses="+effect.Uses+"->"+Int(source,"numOfSkillBeenUsed")+
+                    " layers="+effect.PreviousLayers+"->"+Int(Read(source,"skill"),"chargedLayer"));
+            }
+            if(effect.Fired>=0) {
+                if(id==1&&effect.CallbackMatches&&!effect.ProductObserved) {
+                    var sun=All("Project").FirstOrDefault(p=>Int(p,"projectType")==1&&Int(p,"ID")==0&&
+                        Int(p,"value")==Mathf.FloorToInt(Number(source,"attackPoint"))&&
+                        Vector2.Distance(source.transform.position,p.transform.position)<150f&&
+                        !effect.ExistingProducts.Contains(Instance(p)));
+                    if(sun!=null) {
+                        effect.ProductObserved=true;
+                        Event("CAMPAIGN_SKILL_SUN_PRODUCED",Instance(sun),item.Key,0,
+                            "input="+effect.Sequence+" value="+F(sun,"value")+" active_interval="+effect.CallbackValue);
+                    }
+                }
+                if(id==4&&effect.CallbackMatches&&!effect.ProductObserved) {
+                    var shell=All("Projectile").FirstOrDefault(p=>Int(p,"ID")==15&&Instance(Read(p,"origin_Plant"))==item.Key&&
+                        !effect.ExistingProducts.Contains(Instance(p))&&
+                        Mathf.Abs(Number(Read(p,"damage"),"damagePoint")-effect.CallbackValue)<.01f);
+                    if(shell!=null) {
+                        effect.Shell=shell;
+                        effect.ProductObserved=true;
+                        Event("CAMPAIGN_SKILL_MORTAR_SHELL",Instance(shell),item.Key,Instance(effect.Target),
+                            "input="+effect.Sequence+" damage="+effect.CallbackValue+" destination="+F(source,"targetPosition"));
+                    }
+                }
+                if(effect.CallbackMatches&&!ReferenceEquals(effect.Target,null)&&
+                    (!Live(effect.Target)||Number(effect.Target,"healthPoint")<effect.Health||SupportArmor(effect.Target)<effect.Armor)) {
+                    if(!effect.DamageObserved)
+                        Event("CAMPAIGN_SKILL_TARGET_HEALTH_CHANGE",Instance(effect.Target),item.Key,Instance(effect.Target),
+                            "input="+effect.Sequence+" plant="+id+" hp before="+effect.Health+" armor before="+effect.Armor+
+                            " after "+CombatHealth(effect.Target));
+                    effect.DamageObserved=true;
+                }
+                bool verified=effect.CallbackMatches&&(id==0?effect.DamageObserved:id==1?effect.ProductObserved:
+                    effect.ProductObserved&&effect.DamageObserved&&!Visible(effect.Shell));
+                if(verified) {
+                    if(campaignVerifiedSkills.Add(id))Screenshot("own-skill-"+id+"-verified");
+                    campaignEffects.Remove(item.Key);
+                    continue;
+                }
+            }
+            if((effect.Fired<0&&Time.time-effect.Requested>2f)||(effect.Fired>=0&&Time.time-effect.Fired>8f))
+                campaignEffects.Remove(item.Key);
+        }
+    }
+
+    static void CheckSupportReplayOutcome()
+    {
+        CheckNow("support_replay_won",report.whole_level_completed&&report.settlement_observed&&
+            report.level==3,"original level="+report.level+" won="+report.whole_level_completed);
+        CheckNow("support_used_on_live_board",report.planted_plant_ids.Contains(SwordSupportId),
+            "planted="+String.Join(",",report.planted_plant_ids));
+        foreach(int id in AuditedOwnPlantIds)
+            CheckNow("own_skill_effect_observed_"+id,campaignVerifiedSkills.Contains(id),
+                "plant="+id+" cast and original callback effect observed");
+    }
+}
