@@ -142,7 +142,13 @@ public static partial class GodsPVZGameplayAuditR28
             var aim=target.transform.position;
             aim.x=Convert.ToSingle(Read(target,"fX"));
             aim.y=Convert.ToSingle(Read(target,"fY"));
-            if(Int(plant,"ID")==0)aim.y+=Convert.ToSingle(Read(target,"fH"))*.25f;
+            if(Int(plant,"ID")==0) {
+                // Try the visible forward edge first when two bodies overlap.
+                float width=Convert.ToSingle(Read(target,"fW"));
+                if(campaignAimAdjustments==0)aim.x-=width*.29f;
+                if(campaignAimAdjustments>1)aim.x+=width*.29f;
+                aim.y+=Convert.ToSingle(Read(target,"fH"))*.25f;
+            }
             if(ScreenPoint(aim,out point))return target;
         }
         return null;
