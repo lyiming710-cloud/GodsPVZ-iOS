@@ -8,7 +8,8 @@ public static partial class GodsPVZGameplayAuditR28
 {
     const string CampaignName="R28-Natural-Campaign";
     static bool NaturalCampaign => DesktopPlay &&
-        (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2"||CampaignCase=="natural_campaign_resume_3");
+        (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2"||CampaignCase=="natural_campaign_resume_3"||SniperProbe);
+    static bool SniperProbe => DesktopPlay && CampaignCase=="natural_campaign_sniper_probe";
     static string CampaignCase => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES");
     static int CampaignLevel => int.Parse(Environment.GetEnvironmentVariable("GODSPVZ_CAMPAIGN_LEVEL"));
     static int campaignNameStep, campaignPlantColumn, campaignPlantRow, campaignUpgradeStep;
@@ -62,7 +63,7 @@ public static partial class GodsPVZGameplayAuditR28
     }
 
     static bool CampaignUpgradeBeforeEntry => CampaignLevel==2||
-        (CampaignLevel==3&&CampaignCase=="natural_campaign_resume_3");
+        (CampaignLevel==3&&(CampaignCase=="natural_campaign_resume_3"||SniperProbe));
 
     static Action[] CampaignUpgrades()
     {
@@ -220,6 +221,92 @@ public static partial class GodsPVZGameplayAuditR28
         Event("CAMPAIGN_MORTAR_STATE",instance,0,0,"state="+state+
             " timer="+F(mortar,"characteristicTicking")+"/"+F(mortar,"characteristicMaxTicking")+
             " charge="+F(Read(mortar,"skill"),"chargedLayer"));
+    }
+
+    [Serializable]
+    sealed class SniperInputSample
+    {
+        public int sequence, source, intended, target_at_request, target_at_press, target_at_trigger;
+        public int press_frame=-1, trigger_frame=-1, trigger_count, observed_uses_delta, observed_charge_delta;
+        public bool empty_control, press_coordinate_match;
+        public string health_before, health_after, trigger_stack;
+    }
+
+    static readonly List<SniperInputSample> sniperSamples=new List<SniperInputSample>();
+    static SniperInputSample sniperSample;
+    static Component sniperSource, sniperTarget;
+    static int sniperUses, sniperCharge;
+    static float sniperObserveUntil, sniperFirstAttempt=-1;
+    static bool sniperEmptyObserved;
+
+    static void StartSniperInput(Component source,Component target,Component resolved)
+    {
+        sniperSource=source;
+        sniperTarget=target;
+        sniperUses=Int(source,"numOfSkillBeenUsed");
+        sniperCharge=Int(Read(source,"skill"),"chargedLayer");
+        sniperObserveUntil=Time.time+1.25f;
+        if(sniperFirstAttempt<0)sniperFirstAttempt=Time.time;
+        sniperSample=new SniperInputSample {
+            sequence=report.last_input_sequence+1, source=Instance(source), intended=Instance(target),
+            target_at_request=Instance(resolved), empty_control=target==null, health_before=CombatHealth(target)
+        };
+    }
+
+    static bool TrySniperEmptyControl(Component mouse,Component source)
+    {
+        if(!SniperProbe||Int(source,"ID")!=0||sniperEmptyObserved)return false;
+        var point=new Vector2(Screen.width*.67f,Screen.height*.49f);
+        if(!skillAimMoveRequested) {
+            Request(point,"move sniper reticle to an empty area of the lawn",click:false);
+            skillAimMoveRequested=true;
+            return true;
+        }
+        var resolved=Call(mouse,"GetZombieUnderMouse",0) as Component;
+        if(resolved!=null)return false;
+        StartSniperInput(source,null,resolved);
+        Request(Input.mousePosition,"click the lawn with an armed sniper and no zombie under the reticle");
+        return true;
+    }
+
+    static void ObserveSniperPress()
+    {
+        if(sniperSample==null||pending.sequence!=sniperSample.sequence)return;
+        sniperSample.press_frame=Time.frameCount;
+        sniperSample.press_coordinate_match=pendingObservation.coordinate_match;
+        sniperSample.target_at_press=Instance(Call(Find("MouseManager"),"GetZombieUnderMouse",0));
+    }
+
+    static void ObserveSniperTrigger(string stack)
+    {
+        if(sniperSample==null||report.last_input_sequence!=sniperSample.sequence||
+            !stack.Contains("MouseDown_PlantSkillCrosshairs"))return;
+        sniperSample.trigger_count++;
+        sniperSample.trigger_frame=Time.frameCount;
+        sniperSample.target_at_trigger=Instance(Read(sniperSource,"targetZombie"));
+        sniperSample.trigger_stack=stack;
+    }
+
+    static bool CollectSniperProbe()
+    {
+        if(sniperSample!=null) {
+            if(Time.time<sniperObserveUntil)return true;
+            sniperSample.health_after=CombatHealth(sniperTarget);
+            sniperSample.observed_uses_delta=Int(sniperSource,"numOfSkillBeenUsed")-sniperUses;
+            sniperSample.observed_charge_delta=Int(Read(sniperSource,"skill"),"chargedLayer")-sniperCharge;
+            sniperSamples.Add(sniperSample);
+            Event("SNIPER_INPUT_SAMPLE",sniperSample.source,sniperSample.source,sniperSample.intended,JsonUtility.ToJson(sniperSample));
+            sniperEmptyObserved|=sniperSample.empty_control&&sniperSample.press_frame>=0&&
+                sniperSample.press_coordinate_match&&sniperSample.target_at_press==0;
+            sniperSample=null;
+        }
+        int aimed=sniperSamples.Count(s=>!s.empty_control&&s.press_frame>=0&&s.press_coordinate_match);
+        int aligned=sniperSamples.Count(s=>!s.empty_control&&s.press_frame>=0&&s.press_coordinate_match&&s.target_at_press==s.intended);
+        bool coverage=sniperEmptyObserved&&(aligned>=2||aimed>=5);
+        if(!coverage&&report.observed_game_seconds<100f&&(sniperFirstAttempt<0||Time.time-sniperFirstAttempt<40f))
+            return false;
+        Finish(coverage,coverage?"SNIPER_INPUT_DIAGNOSTIC_COMPLETE":"SNIPER_INPUT_DIAGNOSTIC_INCOMPLETE");
+        return true;
     }
 
     static void TrackCampaignShot(Component plant,Component target)

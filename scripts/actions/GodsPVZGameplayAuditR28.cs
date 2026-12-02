@@ -91,7 +91,7 @@ public static partial class GodsPVZGameplayAuditR28
     static void CheckNow(string name,bool pass,string detail) {report.checks.Add(new Check{name=name,pass=pass,detail=detail});}
     static string Sha(string path) {using(var h=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(path))).Replace("-","").ToLowerInvariant();}
     static void Save() {Directory.CreateDirectory(Folder);File.WriteAllText(Output,JsonUtility.ToJson(report,true));lastSave=EditorApplication.timeSinceStartup;}
-    static void Log(string message,string stack,LogType type) {if(report==null||(type!=LogType.Error&&type!=LogType.Exception&&type!=LogType.Assert))return;if(CampaignCombat)Event("CAMPAIGN_RUNTIME_ERROR",0,0,0,"input="+report.last_input_sequence+" "+message);var old=report.runtime_errors.FirstOrDefault(r=>r.message==message&&r.stack==stack);if(old!=null){old.count++;return;}if(report.runtime_errors.Count<200)report.runtime_errors.Add(new ErrorRow{message=message,stack=stack,count=1});}
+    static void Log(string message,string stack,LogType type) {if(SniperProbe&&type==LogType.Log&&message=="技能触发")ObserveSniperTrigger(stack);if(report==null||(type!=LogType.Error&&type!=LogType.Exception&&type!=LogType.Assert))return;if(CampaignCombat)Event("CAMPAIGN_RUNTIME_ERROR",0,0,0,"input="+report.last_input_sequence+" "+message);var old=report.runtime_errors.FirstOrDefault(r=>r.message==message&&r.stack==stack);if(old!=null){old.count++;return;}if(report.runtime_errors.Count<200)report.runtime_errors.Add(new ErrorRow{message=message,stack=stack,count=1});}
     static void Event(string kind,int unit,int source,int target,string detail) {File.AppendAllText(Path.Combine(Folder,"COMBAT-EVENTS.jsonl"),JsonUtility.ToJson(new EventRow{utc=DateTime.UtcNow.ToString("o"),frame=Time.frameCount,kind=kind,unit=unit,source_plant=source,target=target,detail=detail})+"\n");}
     static void View() {
         if(view==null){var t=typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView",true);view=EditorWindow.GetWindow(t,true,"GodsPVZ actual gameplay",true);view.position=DesktopBattle?new Rect(40,60,1280,743):new Rect(40,60,1360,860);view.Show();}
@@ -136,6 +136,7 @@ public static partial class GodsPVZGameplayAuditR28
             pendingObservation.button_seen=true;
             if(pressedFrame<0) {
                 pressedFrame=Time.frameCount;
+                if(SniperProbe)ObserveSniperPress();
                 if(aimedPlant!=null&&pending.context.StartsWith("aim the charged plant skill",StringComparison.Ordinal)&&VisualCount("skill-release")<2) {
                     VisualFrame("skill-release",aimedZombie,Instance(aimedPlant),aimedZombie,"XTest click observed by Unity at "+mouse);
                     skillCaptureFrame=Time.frameCount+2;
@@ -382,11 +383,12 @@ public static partial class GodsPVZGameplayAuditR28
         if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Gameplay candidate hash mismatch");
         report=new Report{candidate_sha256=Expected,workflow_head=Environment.GetEnvironmentVariable("GITHUB_SHA")};Save();
         if(DesktopUi){
-            report.scope=DesktopMenu?"REAL_UNITY_MAIN_MENU_WITH_DISPOSABLE_UNLOCKED_PROFILE_AND_XTEST":
+            report.scope=SniperProbe?"REAL_UNITY_TARGETED_SNIPER_INPUT":DesktopMenu?"REAL_UNITY_MAIN_MENU_WITH_DISPOSABLE_UNLOCKED_PROFILE_AND_XTEST":
                 DesktopPlay?"REAL_UNITY_ADVENTURE_PLAYTHROUGH_WITH_OS_MOUSE_INPUT":
                 FollowupPlay?"REAL_UNITY_RESTORED_PROFILE_NEXT_LEVEL_PLAY":
                 ReloadSave?"REAL_UNITY_RESTART_AND_SAVE_RELOAD":"REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
-            report.entry_route=NaturalCampaign?"New profile and normal Adventure entry by physical UI input; each previous level completed on the same profile":
+            report.entry_route=SniperProbe?"Earned Adventure 1-3 checkpoint, normal menu and combat UI input":
+                NaturalCampaign?"New profile and normal Adventure entry by physical UI input; each previous level completed on the same profile":
                 DesktopMenu?"Original main menu; disposable test profile with unlocked content and progression materials":
                 ReloadSave?"Existing profile loaded by game startup":"Live main menu and Adventure screen buttons; fresh save via the game's save API";
             report.level_name="";report.original_config_sha256="";report.level=-1;
@@ -410,7 +412,7 @@ public static partial class GodsPVZGameplayAuditR28
     }
     public static void Prepare() {if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Wrong precompiled gameplay candidate");Debug.Log("GAMEPLAY_EDITOR_HELPER_PRECOMPILED_NO_GAME_EXECUTION");}
     [InitializeOnLoadMethod] static void Resume() {if(SessionState.GetBool("GodsPVZ.R28Gameplay.PendingProfilerReload",false)){EditorApplication.delayCall+=Begin;return;}if(SessionState.GetBool(Active,false)){report=JsonUtility.FromJson<Report>(File.ReadAllText(Output));Attach();}}
-    static void Attach() {EditorApplication.update-=Tick;EditorApplication.update+=Tick;Application.logMessageReceived-=Log;Application.logMessageReceived+=Log;}
+    static void Attach() {if(SniperProbe)Application.SetStackTraceLogType(LogType.Log,StackTraceLogType.ScriptOnly);EditorApplication.update-=Tick;EditorApplication.update+=Tick;Application.logMessageReceived-=Log;Application.logMessageReceived+=Log;}
     static void Click(string method,string owner,string context) {Request(UiPoint(Callback(method,owner)),context);}
     static void RequireObserved(string name,bool pass,string detail) {
         CheckNow(name,pass,detail);
@@ -601,6 +603,7 @@ public static partial class GodsPVZGameplayAuditR28
         var mouse=Find("MouseManager");
         var skillOwner=Read(mouse,"skillOnHandOwnerPlant")as Component;
         if(CampaignCombat)ObserveCampaignShots(skillOwner);
+        if(SniperProbe&&CollectSniperProbe())return true;
         if(aimedPlant!=null&&!Live(skillOwner)) {
             int remaining=Int(Read(aimedPlant,"skill"),"chargedLayer");
             if(remaining<layersBeforeShot) {
@@ -612,6 +615,7 @@ public static partial class GodsPVZGameplayAuditR28
             skillAimMoveRequested=false;
         }
         if(skillOwner!=null) {
+            if(TrySniperEmptyControl(mouse,skillOwner))return true;
             var target=SkillTarget(skillOwner,out var aimPoint);
             if(target==null||(CampaignCombat&&campaignAimClicks>=2)) {
                 if(!CampaignCombat)return false;
@@ -638,6 +642,7 @@ public static partial class GodsPVZGameplayAuditR28
                     return true;
                 }
                 aimPoint=Input.mousePosition;
+                if(SniperProbe)StartSniperInput(skillOwner,target,underReticle);
             }
             if(VisualCount("skill-aim")<2) {
                 if(FollowupPlay&&!skillAimMoveRequested) {
@@ -893,6 +898,7 @@ public static partial class GodsPVZGameplayAuditR28
                 }
                 action="Play through the live board until the game opens settlement";
                 if(Find("SettlementUIController")==null){PlayBattleTurn(Find("Board"));next=40;break;}
+                if(SniperProbe){Finish(false,"SNIPER_INPUT_DIAGNOSTIC_ENDED_AT_SETTLEMENT");return;}
                 report.settlement_observed=true;
                 Screenshot("settlement");
                 report.save_level_after=Int(CurrentSave(),"adventureLevel");
