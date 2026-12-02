@@ -19,7 +19,7 @@ public static partial class GodsPVZGameplayAuditR28
     const BindingFlags BF=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
     [Serializable] public class Check { public string name,detail;public bool pass; }
     [Serializable] public class ActionRow { public int stage,frame;public string utc,action,scene,detail; }
-    [Serializable] public class InputRequest { public int sequence,x,y,frame,mouse_button,scroll;public float expected_screen_x,expected_screen_y;public string kind,context,utc,text; }
+    [Serializable] public class InputRequest { public int sequence,x,y,frame,mouse_button,scroll;public float expected_screen_x,expected_screen_y;public bool keep_cursor;public string kind,context,utc,text; }
     [Serializable] public class InputAck { public int sequence,exit_code;public string phase,detail; }
     [Serializable] public class InputObservation { public int sequence,pressed_frame,completed_frame,mouse_button;public string context,kind;public bool button_seen,coordinate_match;public float wanted_x,wanted_y,observed_x,observed_y; }
     [Serializable] public class PathNodeRow {public int grid_x,grid_y;public string x,y,z,waiting,arrived,is_end,original;}
@@ -121,10 +121,10 @@ public static partial class GodsPVZGameplayAuditR28
         }
         return null;
     }
-    static void Request(Vector2 screen,string context,bool click=true,int mouseButton=0,int scroll=0,string text=null,bool skillKey=false) {
+    static void Request(Vector2 screen,string context,bool click=true,int mouseButton=0,int scroll=0,string text=null,bool skillKey=false,bool keepCursor=false) {
         if(pending!=null)throw new InvalidOperationException("Input already pending");Vector2 desktop=Desktop(screen);if(screen.x<0||screen.y<0||screen.x>=Screen.width||screen.y>=Screen.height)throw new InvalidOperationException("Target outside rendered GameView: "+screen);
         string kind=skillKey?"skill_key":text!=null?"type":scroll!=0?"scroll":click?"click":"move";
-        pending=new InputRequest{sequence=++report.last_input_sequence,x=Mathf.RoundToInt(desktop.x),y=Mathf.RoundToInt(desktop.y),expected_screen_x=screen.x,expected_screen_y=screen.y,context=context,kind=kind,mouse_button=mouseButton,scroll=scroll,text=text,frame=Time.frameCount,utc=DateTime.UtcNow.ToString("o")};
+        pending=new InputRequest{sequence=++report.last_input_sequence,x=Mathf.RoundToInt(desktop.x),y=Mathf.RoundToInt(desktop.y),expected_screen_x=screen.x,expected_screen_y=screen.y,keep_cursor=keepCursor,context=context,kind=kind,mouse_button=mouseButton,scroll=scroll,text=text,frame=Time.frameCount,utc=DateTime.UtcNow.ToString("o")};
         pendingObservation=new InputObservation{sequence=pending.sequence,context=context,kind=pending.kind,mouse_button=mouseButton,wanted_x=screen.x,wanted_y=screen.y};pressedFrame=-1;File.WriteAllText(Path.Combine(Folder,"INPUT-REQUEST.json"),JsonUtility.ToJson(pending,true));Save();
     }
     static bool InputPending() {
@@ -629,7 +629,8 @@ public static partial class GodsPVZGameplayAuditR28
                 skillAimMoveRequested=true;
                 return true;
             }
-            if(CampaignCombat&&Int(skillOwner,"ID")==0) {
+            bool clickAtReticle=CampaignCombat&&Int(skillOwner,"ID")==0;
+            if(clickAtReticle) {
                 var underReticle=Call(mouse,"GetZombieUnderMouse",0) as MonoBehaviour;
                 if(underReticle!=target) {
                     if(campaignAimAdjustments++<2) {
@@ -656,7 +657,7 @@ public static partial class GodsPVZGameplayAuditR28
             aimedZombie=Instance(target);
             layersBeforeShot=Int(Read(skillOwner,"skill"),"chargedLayer");
             if(CampaignCombat){TrackCampaignShot(skillOwner,target);campaignAimClicks++;}
-            Request(aimPoint,"aim the charged plant skill at zombie "+aimedZombie+" row "+Int(target,"gridY"));
+            Request(aimPoint,"aim the charged plant skill at zombie "+aimedZombie+" row "+Int(target,"gridY"),keepCursor:clickAtReticle);
             return true;
         }
         if(CompletePlantHand(mouse)) {

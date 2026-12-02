@@ -106,9 +106,10 @@ def main():
                 last_sequence = request['sequence']
                 assert request['kind'] in ('move', 'click', 'scroll', 'type', 'skill_key')
                 assert 0 <= request['x'] < 1600 and 0 <= request['y'] < 1000
-                # A click can reuse the previous coordinates. Waiting for a
-                # motion event in that case hangs; Unity observes the input below.
-                xdo('mousemove', request['x'], request['y'])
+                # A sniper click can use the physically aligned pointer. Sending a
+                # second move would round those same coordinates through GameView again.
+                if not request.get('keep_cursor', False):
+                    xdo('mousemove', request['x'], request['y'])
                 if request['kind'] in ('click', 'skill_key'):
                     if request['kind'] == 'skill_key':
                         down, up, control = 'keydown', 'keyup', 'f'

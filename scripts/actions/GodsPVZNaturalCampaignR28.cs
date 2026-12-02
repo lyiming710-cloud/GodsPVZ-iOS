@@ -239,7 +239,7 @@ public static partial class GodsPVZGameplayAuditR28
     [Serializable]
     sealed class SniperAimSnapshot
     {
-        public float seconds, mouse_x, mouse_y, left, right, bottom, top;
+        public float seconds, screen_x, screen_y, mouse_x, mouse_y, left, right, bottom, top;
         public int hand;
         public bool within_bounds, can_be_attacked;
     }
@@ -257,7 +257,8 @@ public static partial class GodsPVZGameplayAuditR28
         var mouse=Find("MouseManager");
         var world=(Vector3)Read(mouse,"mouseWorldPosition");
         var sample=new SniperAimSnapshot {
-            seconds=Time.time, mouse_x=world.x, mouse_y=world.y, hand=Int(mouse,"handItemType")
+            seconds=Time.time, screen_x=Input.mousePosition.x, screen_y=Input.mousePosition.y,
+            mouse_x=world.x, mouse_y=world.y, hand=Int(mouse,"handItemType")
         };
         if(target==null)return sample;
 
@@ -301,7 +302,7 @@ public static partial class GodsPVZGameplayAuditR28
         var resolved=Call(mouse,"GetZombieUnderMouse",0) as Component;
         if(resolved!=null)return false;
         StartSniperInput(source,null,resolved);
-        Request(Input.mousePosition,"click the lawn with an armed sniper and no zombie under the reticle");
+        Request(Input.mousePosition,"click the lawn with an armed sniper and no zombie under the reticle",keepCursor:true);
         return true;
     }
 
