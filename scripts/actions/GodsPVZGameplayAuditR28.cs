@@ -394,8 +394,11 @@ public static partial class GodsPVZGameplayAuditR28
                 DesktopPlay?"REAL_UNITY_ADVENTURE_PLAYTHROUGH_WITH_OS_MOUSE_INPUT":
                 FollowupPlay?"REAL_UNITY_RESTORED_PROFILE_NEXT_LEVEL_PLAY":
                 ReloadSave?"REAL_UNITY_RESTART_AND_SAVE_RELOAD":"REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
-            if(SupportCampaign)report.limits.Add("The earned 1-3 profile was copied with adventure progress 5 to open the original support UI. Replay loads original Adventure 3 directly; the battle uses desktop input.");
-            report.entry_route=SupportCampaign?"Original Adventure 1-3 replay with original pause Help support":
+            if(SupportCampaign) {
+                report.limits.Add("The earned 1-3 profile was copied with adventure progress 5 to open the original support UI. Replay loads original Adventure "+CampaignLevel+" directly; the battle uses desktop input.");
+                if(SupportCampaignLevelFour)report.limits.Add("Restored Adventure 3's Cherry Blaster reward in the disposable replay profile because the prior win did not archive its save.");
+            }
+            report.entry_route=SupportCampaign?"Original Adventure replay with original pause Help support":
                 SniperProbe?"Earned Adventure 1-3 checkpoint, normal menu and combat UI input":
                 NaturalCampaign?"New profile and normal Adventure entry by physical UI input; each previous level completed on the same profile":
                 DesktopMenu?"Original main menu; disposable test profile with unlocked content and progression materials":
@@ -855,7 +858,7 @@ public static partial class GodsPVZGameplayAuditR28
                 break;
             case 28:action="Click Adventure on MainMenu";Click("AdventureButtonOnClick","MainUIController","open adventure menu");break;
             case 29:
-                action=SupportCampaign?"Enter the original Adventure 1-3 replay":"Click the normal Adventure entry button";
+                action=SupportCampaign?"Enter the original Adventure "+CampaignLevel+" replay":"Click the normal Adventure entry button";
                 if(SupportCampaign)EnterSupportReplay();
                 else Click("Enter_Adventure","AdventureScreen","enter current unlocked adventure level");
                 next=2;break;
@@ -926,8 +929,10 @@ public static partial class GodsPVZGameplayAuditR28
                 Screenshot("settlement");
                 report.save_level_after=Int(CurrentSave(),"adventureLevel");
                 report.disk_save_level=DiskSaveLevel(report.player_name);
-                if(SupportCampaign)CheckSupportReplayOutcome();
-                else {
+                if(SupportCampaign) {
+                    CheckSupportReplayOutcome();
+                    if(report.whole_level_completed)SaveCampaignCheckpoint();
+                } else {
                     RequireObserved("natural_win_and_saved_adventure_progress",report.whole_level_completed&&report.plant_count_increased_after_input&&report.save_level_after==report.save_level_before+1&&report.disk_save_level==report.save_level_after,"won="+report.whole_level_completed+" planted="+report.plant_count_increased_after_input+" progress="+report.save_level_before+" -> "+report.save_level_after+" disk="+report.disk_save_level);
                     if(NaturalCampaign)SaveCampaignCheckpoint();
                 }

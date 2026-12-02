@@ -8,7 +8,17 @@ using UnityEngine;
 
 public static partial class GodsPVZGameplayAuditR28
 {
-    static bool SupportCampaign => DesktopPlay && CampaignCase=="natural_campaign_support_3";
+    static bool SupportCampaign => DesktopPlay &&
+        (CampaignCase=="natural_campaign_support_3"||CampaignCase=="natural_campaign_support_4");
+    static bool SupportCampaignLevelFour => SupportCampaign&&CampaignLevel==4;
+
+    static void RestoreSupportReplayReward(object save)
+    {
+        if(!SupportCampaignLevelFour||RescueHasPlant(save,2))return;
+        // Adventure 3 gives the Cherry Blaster as a first-clear reward.
+        ((IList)Read(save,"plantSaves")).Add(Call(MenuSaves(),"InitializeNewPlantSave",2,0,1,1));
+        Event("SUPPORT_REPLAY_FIRST_CLEAR_REWARD",0,0,0,"Adventure 3 reward: Cherry Blaster, level 1, order 0, skill rank 1");
+    }
     enum CampaignSupportStep { Pause, Help, Claim, Back, Resume, Done }
     static CampaignSupportStep campaignSupportStep;
     static int campaignSupportBoard;
@@ -18,7 +28,7 @@ public static partial class GodsPVZGameplayAuditR28
     {
         var entry=TypeNamed("GlobalStaticVars").GetMethods(BF)
             .Single(m=>m.IsStatic&&m.Name=="EnterBoard"&&m.GetParameters().Length==3);
-        entry.Invoke(null,new object[]{Enum.Parse(entry.GetParameters()[0].ParameterType,"Adventure"),3,null});
+        entry.Invoke(null,new object[]{Enum.Parse(entry.GetParameters()[0].ParameterType,"Adventure"),CampaignLevel,null});
     }
 
     static bool ClaimCampaignSupport(MonoBehaviour board)
@@ -81,7 +91,8 @@ public static partial class GodsPVZGameplayAuditR28
         var table=(IDictionary)TypeNamed("SkillManager").GetField("dictionary_Function",BF).GetValue(null);
         if(ReferenceEquals(table,campaignSkillFunctions))return;
         campaignSkillFunctions=table;
-        foreach(int id in new[]{1,4,13}) {
+        var ids=SupportCampaignLevelFour?new[]{1,4,7,13}:new[]{1,4,13};
+        foreach(int id in ids) {
             var original=(Delegate)table[id];
             var callbackType=original.GetType();
             var args=callbackType.GetMethod("Invoke").GetParameters().Select(p=>Expression.Parameter(p.ParameterType,p.Name)).ToArray();
@@ -90,13 +101,48 @@ public static partial class GodsPVZGameplayAuditR28
             var source=Expression.Convert(args[0],typeof(Component));
             var target=Expression.Convert(args[1],typeof(Component));
             var damage=Expression.Convert(args[3],typeof(object));
-            var before=Expression.Variable(typeof(float),"before");
-            var body=Expression.Block(new[]{before},
-                Expression.Assign(before,Expression.Call(measure,source,damage)),
-                Expression.Invoke(Expression.Constant(original,callbackType),args),
-                Expression.Call(observe,source,target,damage,before));
+            var invoke=Expression.Invoke(Expression.Constant(original,callbackType),args);
+            Expression body;
+            if(id==7) {
+                var before=Expression.Variable(typeof(HashSet<int>),"previousShots");
+                var snapshot=typeof(GodsPVZGameplayAuditR28).GetMethod(nameof(CherrySkillProjectileIds),BF);
+                var confirm=typeof(GodsPVZGameplayAuditR28).GetMethod(nameof(ObserveCherrySkillProjectiles),BF);
+                body=Expression.Block(new[]{before},
+                    Expression.Assign(before,Expression.Call(snapshot,source)),invoke,
+                    Expression.Call(confirm,source,before));
+            } else {
+                var before=Expression.Variable(typeof(float),"before");
+                body=Expression.Block(new[]{before},
+                    Expression.Assign(before,Expression.Call(measure,source,damage)),invoke,
+                    Expression.Call(observe,source,target,damage,before));
+            }
             table[id]=Expression.Lambda(callbackType,body,args).Compile();
         }
+    }
+
+    static IEnumerable<MonoBehaviour> CherrySkillProjectiles(Component source) =>
+        All("Projectile").Where(p=>Instance(Read(p,"origin_Plant"))==Instance(source)&&
+            (Int(p,"ID")==10||Int(p,"ID")==11));
+
+    static HashSet<int> CherrySkillProjectileIds(Component source) =>
+        new HashSet<int>(CherrySkillProjectiles(source).Select(Instance));
+
+    static void ObserveCherrySkillProjectiles(Component source,HashSet<int> previous)
+    {
+        var shots=CherrySkillProjectiles(source).Where(p=>!previous.Contains(Instance(p))).ToArray();
+        bool left=false,right=false;
+        foreach(var shot in shots) {
+            int type=Int(shot,"ID");
+            var speed=(Vector3)Read(shot,"speed");
+            float damage=Number(Read(shot,"damage"),"damagePoint");
+            left|=type==10&&speed.x<0&&damage>0;
+            right|=type==11&&speed.x>0&&damage>0;
+            Event("CAMPAIGN_CHERRY_SKILL_PROJECTILE",Instance(shot),Instance(source),0,
+                "type="+type+" speed_x="+speed.x+" damage="+damage+" skill_factor="+
+                ((float[])Read(Read(source,"skill"),"value_float"))[0]);
+        }
+        if(left&&right&&shots.Length==2&&campaignVerifiedSkills.Add(2))
+            Screenshot("own-skill-2-verified");
     }
 
     static float CampaignSkillValue(Component source,object damage) =>
@@ -195,11 +241,14 @@ public static partial class GodsPVZGameplayAuditR28
     static void CheckSupportReplayOutcome()
     {
         CheckNow("support_replay_won",report.whole_level_completed&&report.settlement_observed&&
-            report.level==3,"original level="+report.level+" won="+report.whole_level_completed);
+            report.level==CampaignLevel,"original level="+report.level+" won="+report.whole_level_completed);
         CheckNow("support_used_on_live_board",report.planted_plant_ids.Contains(SwordSupportId),
             "planted="+String.Join(",",report.planted_plant_ids));
         foreach(int id in AuditedOwnPlantIds)
             CheckNow("own_skill_effect_observed_"+id,campaignVerifiedSkills.Contains(id),
                 "plant="+id+" cast and original callback effect observed");
+        if(SupportCampaignLevelFour)
+            CheckNow("cherry_blaster_skill_emitted_both_directions",campaignVerifiedSkills.Contains(2),
+                "original skill callback emitted a new left and right projectile owned by the live Cherry Blaster");
     }
 }

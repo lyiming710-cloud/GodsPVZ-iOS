@@ -51,6 +51,7 @@ public static partial class GodsPVZGameplayAuditR28
         RequireObserved(SupportCampaign?"support_replay_profile_loaded":"normal_campaign_progression",
             report.player_name==CampaignName&&report.save_level_before==expectedProgress,
             "player="+report.player_name+" unlocked="+report.save_level_before+" expected="+expectedProgress);
+        RestoreSupportReplayReward(save);
         var config=Path.Combine(Application.streamingAssetsPath,"jsons/BoardData/Config/Adventure",CampaignLevel+".json");
         report.original_config_sha256=Sha(config);
     }
@@ -64,7 +65,8 @@ public static partial class GodsPVZGameplayAuditR28
     }
 
     static bool CampaignUpgradeBeforeEntry => CampaignLevel==2||
-        (CampaignLevel==3&&(CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign));
+        (CampaignLevel==3&&(CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign))||
+        SupportCampaignLevelFour;
 
     static Action[] CampaignUpgrades()
     {
@@ -112,6 +114,8 @@ public static partial class GodsPVZGameplayAuditR28
 
     static bool CampaignWantsSkill(Component plant)
     {
+        // Cherry Blaster's first skill fires through its normal attack sequence.
+        if(SupportCampaignLevelFour&&Int(plant,"ID")==2)return false;
         if(Bool(Read(plant,"skill"),"needManualSeek"))return CampaignSkillTarget(plant,out _)!=null;
         if(Int(plant,"ID")!=1)return CampaignSkillTarget(plant,out _)!=null;
         return Int(Read(Find("Board"),"sunManager"),"sunPoint")<900&&
@@ -162,7 +166,7 @@ public static partial class GodsPVZGameplayAuditR28
     }
 
     // The last wave's unarmored runner escaped both replays on this lane.
-    static bool IsSupportReplayLaneThreat(MonoBehaviour zombie) => SupportCampaign&&
+    static bool IsSupportReplayLaneThreat(MonoBehaviour zombie) => SupportCampaign&&CampaignLevel==3&&
         Int(zombie,"wave")==9&&Int(zombie,"gridY")==1&&Int(zombie,"ID")==1;
 
     static Component campaignSkillPressed, observedAimOwner;
@@ -488,8 +492,9 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
+        int supportLane=CampaignLevel==4?4:1;
         if(SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)&&
-            Buy(SwordSupportId,1,3,2,4))return true;
+            Buy(SwordSupportId,supportLane,3,2,4))return true;
         if(sniperOnly) {
             // Buy the first affordable defense before spending another input on sun.
             // Follow the lane of the nearest active threat, including the opening wave.
@@ -498,11 +503,11 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
-        // A cherry is an emergency response. Spend on it when several visible
-        // zombies share a lane and its regular defenders are getting overrun.
-        foreach(int row in lanes) {
-            if(Threat(row)<3||!enemies.Any(z=>Int(z,"gridY")==row&&Int(z,"gridX")<=6))continue;
-            if(Buy(2,row,3,4,2,5))return true;
+        if(!SupportCampaignLevelFour) {
+            foreach(int row in lanes) {
+                if(Threat(row)<3||!enemies.Any(z=>Int(z,"gridY")==row&&Int(z,"gridX")<=6))continue;
+                if(Buy(2,row,3,4,2,5))return true;
+            }
         }
         // Fund the economy from the starting budget. Keep sun producers behind
         // defenders and away from the currently most threatened lanes.
@@ -513,6 +518,19 @@ public static partial class GodsPVZGameplayAuditR28
             var economyLanes=CampaignLevel==3?new[]{4,2,3,1,5}:opening;
             foreach(int row in economyLanes.OrderBy(Threat).ThenByDescending(Defense))
                 if(!plants.Any(p=>Int(p,"ID")==1&&Int(p,"GridY")==row)&&Buy(1,row,1,2))return true;
+        }
+        if(SupportCampaignLevelFour) {
+            if(!plants.Any(p=>Int(p,"ID")==0))
+                foreach(int row in new[]{5,4,3,2,1}) if(Buy(0,row,2,1,3))return true;
+            bool supportPlaced=plants.Any(p=>Int(p,"ID")==SwordSupportId);
+            if(!supportPlaced&&Buy(SwordSupportId,supportLane,3,2,4))return true;
+            if(!campaignVerifiedSkills.Contains(2)&&!plants.Any(p=>Int(p,"ID")==2))
+                foreach(int row in lanes) if(Buy(2,row,4,3,5,2))return true;
+            if(!plants.Any(p=>Int(p,"ID")==4))
+                foreach(int row in new[]{5,3,4,2,1}) if(Buy(4,row,2,1,3))return true;
+            if(supportPlaced)
+                foreach(int row in lanes) if(Defense(row)==0&&Buy(0,row,2,1,3))return true;
+            return false;
         }
         if(CampaignLevel==3) {
             if(!plants.Any(p=>Int(p,"ID")==0)) {
@@ -540,7 +558,7 @@ public static partial class GodsPVZGameplayAuditR28
     {
         // This file is a readback of the game's own successful save.
         File.Copy(Path.Combine(Application.persistentDataPath,"PlayerSaves.json"),
-            Path.Combine(Folder,"NATURAL-CAMPAIGN-SAVE.json"));
+            Path.Combine(Folder,SupportCampaign?"SUPPORTED-CAMPAIGN-SAVE.json":"NATURAL-CAMPAIGN-SAVE.json"));
     }
 }
 
