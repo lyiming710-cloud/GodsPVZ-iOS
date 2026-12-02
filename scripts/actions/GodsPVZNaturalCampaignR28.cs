@@ -341,7 +341,9 @@ public static partial class GodsPVZGameplayAuditR28
         // Fund the economy from the starting budget. Keep sun producers behind
         // defenders and away from the currently most threatened lanes.
         int sunflowers=plants.Count(p=>Int(p,"ID")==1);
-        if(sunflowers<2&&enemies.All(z=>Int(z,"gridX")>3)) {
+        bool saveForSniper=CampaignLevel==3&&report.battle_attempts==1&&
+            !plants.Any(p=>Int(p,"ID")==0);
+        if(!saveForSniper&&sunflowers<2&&enemies.All(z=>Int(z,"gridX")>3)) {
             var economyLanes=CampaignLevel==3?new[]{4,2,3,1,5}:opening;
             foreach(int row in economyLanes.OrderBy(Threat).ThenByDescending(Defense))
                 if(!plants.Any(p=>Int(p,"ID")==1&&Int(p,"GridY")==row)&&Buy(1,row,1,2))return true;
