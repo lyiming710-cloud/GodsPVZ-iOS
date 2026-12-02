@@ -150,7 +150,7 @@ public static partial class GodsPVZGameplayAuditR28
             }
             if(effect.Fired>=0) {
                 if(id==1&&effect.CallbackMatches&&!effect.ProductObserved) {
-                    var sun=All("Project").FirstOrDefault(p=>Int(p,"projectType")==1&&Int(p,"ID")==0&&
+                    var sun=All("Project").FirstOrDefault(p=>F(p,"projectType")=="Sun"&&Int(p,"ID")==0&&
                         Int(p,"value")==Mathf.FloorToInt(Number(source,"attackPoint"))&&
                         Vector2.Distance(source.transform.position,p.transform.position)<150f&&
                         !effect.ExistingProducts.Contains(Instance(p)));

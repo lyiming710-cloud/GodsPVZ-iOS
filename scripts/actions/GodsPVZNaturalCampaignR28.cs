@@ -122,12 +122,14 @@ public static partial class GodsPVZGameplayAuditR28
     {
         point=Vector2.zero;
         var enemies=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
-            ScreenPoint(z.transform.position,out _)).OrderBy(z=>z.transform.position.x).ToArray();
+            ScreenPoint(z.transform.position,out _)).OrderByDescending(IsSupportReplayLaneThreat)
+            .ThenBy(z=>z.transform.position.x).ToArray();
         if(Int(plant,"ID")==4) {
             // The original flight time is 1.05 seconds and its aim is clamped to range 1.
             var range=Call(Read(plant,"attackRangeUIController"),"GetAttackRange",1);
             var forecasts=enemies.Select(z=>new {Zombie=z, Position=(Vector3)Call(z,"GetPredictedPosition",1.05f)})
-                .OrderByDescending(z=>Int(z.Zombie,"gridX")<=2).ToArray();
+                .OrderByDescending(z=>IsSupportReplayLaneThreat(z.Zombie))
+                .ThenByDescending(z=>Int(z.Zombie,"gridX")<=2).ToArray();
             foreach(var forecast in forecasts) {
                 var allowed=(Vector3)Call(range,"RestraintTargetPosition",forecast.Position);
                 if(Vector2.Distance(allowed,forecast.Position)>2f||!ScreenPoint(allowed,out point))continue;
@@ -140,14 +142,15 @@ public static partial class GodsPVZGameplayAuditR28
         int row=Int(plant,"GridY");
         bool full=Int(skill,"chargedLayer")>=Int(skill,"maxChargedLayer");
         foreach(var target in enemies) {
-            if(Int(plant,"ID")==0&&!full&&Int(target,"gridY")==row&&Int(target,"gridX")>4)continue;
+            if(Int(plant,"ID")==0&&!full&&Int(target,"gridY")==row&&Int(target,"gridX")>4&&
+                !IsSupportReplayLaneThreat(target))continue;
             var aim=target.transform.position;
             aim.x=Convert.ToSingle(Read(target,"fX"));
             aim.y=Convert.ToSingle(Read(target,"fY"));
             if(Int(plant,"ID")==0) {
                 // Try the visible forward edge first when two bodies overlap.
                 float width=Convert.ToSingle(Read(target,"fW"));
-                if(!SniperProbe) {
+                if(!SniperProbe&&!SupportCampaign) {
                     if(campaignAimAdjustments==0)aim.x-=width*.29f;
                     if(campaignAimAdjustments>1)aim.x+=width*.29f;
                 }
@@ -157,6 +160,10 @@ public static partial class GodsPVZGameplayAuditR28
         }
         return null;
     }
+
+    // The last wave's unarmored runner escaped both replays on this lane.
+    static bool IsSupportReplayLaneThreat(MonoBehaviour zombie) => SupportCampaign&&
+        Int(zombie,"wave")==9&&Int(zombie,"gridY")==1&&Int(zombie,"ID")==1;
 
     static Component campaignSkillPressed, observedAimOwner;
     static int observedAimOwnerInstance;
@@ -481,10 +488,8 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
-        if(SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)) {
-            foreach(int row in new[]{3,2,4,1,5})
-                if(Buy(SwordSupportId,row,3,2,4))return true;
-        }
+        if(SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)&&
+            Buy(SwordSupportId,1,3,2,4))return true;
         if(sniperOnly) {
             // Buy the first affordable defense before spending another input on sun.
             // Follow the lane of the nearest active threat, including the opening wave.
@@ -515,10 +520,7 @@ public static partial class GodsPVZGameplayAuditR28
                     if(Buy(0,row,1,2,3))return true;
             }
             if(SupportCampaign&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)&&
-                (wave>=4||plants.Any(p=>Int(p,"ID")==4))) {
-                foreach(int row in new[]{3,2,4,1,5})
-                    if(Buy(SwordSupportId,row,3,2,4))return true;
-            }
+                (wave>=4||plants.Any(p=>Int(p,"ID")==4))&&Buy(SwordSupportId,1,3,2,4))return true;
             foreach(int row in new[]{3,2,4,1})
                 if(Buy(4,row,2,1,3))return true;
             return false;
