@@ -501,16 +501,16 @@ jobs:
           fi
           if [ "$GODSPVZ_MENU_CASES" = natural_campaign_support_3 ]; then
             python3 - "$earned" "$OUT/support-replay-save.json" <<'PY'
-          import json
-          from pathlib import Path
-          import sys
+        import json
+        from pathlib import Path
+        import sys
 
-          source, output = map(Path, sys.argv[1:])
-          data = json.loads(source.read_text(encoding="utf-8-sig"))
-          profile = next(p for p in data["saveList"] if p["playerName"] == data["defaultPlayerName"])
-          profile["adventureLevel"] = 5
-          output.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-          PY
+        source, output = map(Path, sys.argv[1:])
+        data = json.loads(source.read_text(encoding="utf-8-sig"))
+        profile = next(p for p in data["saveList"] if p["playerName"] == data["defaultPlayerName"])
+        profile["adventureLevel"] = 5
+        output.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        PY
             earned="$OUT/support-replay-save.json"
           fi
           for level in $levels; do
