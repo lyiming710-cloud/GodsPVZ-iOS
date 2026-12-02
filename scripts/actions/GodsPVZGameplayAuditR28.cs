@@ -91,7 +91,12 @@ public static partial class GodsPVZGameplayAuditR28
     static void CheckNow(string name,bool pass,string detail) {report.checks.Add(new Check{name=name,pass=pass,detail=detail});}
     static string Sha(string path) {using(var h=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(path))).Replace("-","").ToLowerInvariant();}
     static void Save() {Directory.CreateDirectory(Folder);File.WriteAllText(Output,JsonUtility.ToJson(report,true));lastSave=EditorApplication.timeSinceStartup;}
-    static void Log(string message,string stack,LogType type) {if(SniperProbe&&type==LogType.Log&&message=="技能触发")ObserveSniperTrigger(stack);if(report==null||(type!=LogType.Error&&type!=LogType.Exception&&type!=LogType.Assert))return;if(CampaignCombat)Event("CAMPAIGN_RUNTIME_ERROR",0,0,0,"input="+report.last_input_sequence+" "+message);var old=report.runtime_errors.FirstOrDefault(r=>r.message==message&&r.stack==stack);if(old!=null){old.count++;return;}if(report.runtime_errors.Count<200)report.runtime_errors.Add(new ErrorRow{message=message,stack=stack,count=1});}
+    static void Log(string message,string stack,LogType type) {
+        if(SniperProbe&&type==LogType.Log) {
+            if(message=="技能触发")ObserveSniperTrigger(stack);
+            if(message=="260118"||message=="260119")ObserveSniperDispatch(message=="260119",stack);
+        }
+        if(report==null||(type!=LogType.Error&&type!=LogType.Exception&&type!=LogType.Assert))return;if(CampaignCombat)Event("CAMPAIGN_RUNTIME_ERROR",0,0,0,"input="+report.last_input_sequence+" "+message);var old=report.runtime_errors.FirstOrDefault(r=>r.message==message&&r.stack==stack);if(old!=null){old.count++;return;}if(report.runtime_errors.Count<200)report.runtime_errors.Add(new ErrorRow{message=message,stack=stack,count=1});}
     static void Event(string kind,int unit,int source,int target,string detail) {File.AppendAllText(Path.Combine(Folder,"COMBAT-EVENTS.jsonl"),JsonUtility.ToJson(new EventRow{utc=DateTime.UtcNow.ToString("o"),frame=Time.frameCount,kind=kind,unit=unit,source_plant=source,target=target,detail=detail})+"\n");}
     static void View() {
         if(view==null){var t=typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView",true);view=EditorWindow.GetWindow(t,true,"GodsPVZ actual gameplay",true);view.position=DesktopBattle?new Rect(40,60,1280,743):new Rect(40,60,1360,860);view.Show();}
@@ -383,7 +388,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Gameplay candidate hash mismatch");
         report=new Report{candidate_sha256=Expected,workflow_head=Environment.GetEnvironmentVariable("GITHUB_SHA")};Save();
         if(DesktopUi){
-            report.scope=SniperProbe?"REAL_UNITY_TARGETED_SNIPER_INPUT":DesktopMenu?"REAL_UNITY_MAIN_MENU_WITH_DISPOSABLE_UNLOCKED_PROFILE_AND_XTEST":
+            report.scope=SniperProbe?"REAL_UNITY_SNIPER_DISPATCH_OBSERVATION_BUILD":DesktopMenu?"REAL_UNITY_MAIN_MENU_WITH_DISPOSABLE_UNLOCKED_PROFILE_AND_XTEST":
                 DesktopPlay?"REAL_UNITY_ADVENTURE_PLAYTHROUGH_WITH_OS_MOUSE_INPUT":
                 FollowupPlay?"REAL_UNITY_RESTORED_PROFILE_NEXT_LEVEL_PLAY":
                 ReloadSave?"REAL_UNITY_RESTART_AND_SAVE_RELOAD":"REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
@@ -616,6 +621,7 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(skillOwner!=null) {
             if(TrySniperEmptyControl(mouse,skillOwner))return true;
+            if(SniperWaitForCamera&&Int(skillOwner,"ID")==0&&SniperCameraInTransition(board))return true;
             var target=SkillTarget(skillOwner,out var aimPoint);
             if(target==null||(CampaignCombat&&campaignAimClicks>=2)) {
                 if(!CampaignCombat)return false;

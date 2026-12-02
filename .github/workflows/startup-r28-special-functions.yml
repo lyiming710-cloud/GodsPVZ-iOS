@@ -405,6 +405,9 @@ jobs:
             DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_mortar_skill.py --project "$PROJECT" --evidence "$OUT/evidence")"
             DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_mouse_dispatch.py --project "$PROJECT" --evidence "$OUT/evidence")"
             DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_death_selection.py --project "$PROJECT" --evidence "$OUT/evidence")"
+            if [ "$GODSPVZ_MENU_CASES" = natural_campaign_sniper_probe ]; then
+              DESKTOP_DLL="$(python3 scripts/actions/trace_startup_r28_sniper_dispatch.py --project "$PROJECT" --evidence "$OUT/evidence")"
+            fi
           fi
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
           cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZNaturalCampaignR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZRescueAuditR28.cs scripts/actions/GodsPVZPauseSupportAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
@@ -595,6 +598,7 @@ jobs:
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/GAMEPLAY-RESULT.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/HOST-RESULT.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/OS-INPUT-COMMANDS.json
+          ${{ runner.temp }}/stage9-startup-r2/evidence/r28-sniper-dispatch-trace.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/BATTLE-STATE.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/COMBAT-EVENTS.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/UNIT-TRAJECTORIES.jsonl
