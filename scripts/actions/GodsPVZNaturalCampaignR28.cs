@@ -146,8 +146,10 @@ public static partial class GodsPVZGameplayAuditR28
             if(Int(plant,"ID")==0) {
                 // Try the visible forward edge first when two bodies overlap.
                 float width=Convert.ToSingle(Read(target,"fW"));
-                if(campaignAimAdjustments==0)aim.x-=width*.29f;
-                if(campaignAimAdjustments>1)aim.x+=width*.29f;
+                if(!SniperCenterAim) {
+                    if(campaignAimAdjustments==0)aim.x-=width*.29f;
+                    if(campaignAimAdjustments>1)aim.x+=width*.29f;
+                }
                 aim.y+=Convert.ToSingle(Read(target,"fH"))*.25f;
             }
             if(ScreenPoint(aim,out point))return target;
@@ -227,9 +229,19 @@ public static partial class GodsPVZGameplayAuditR28
     sealed class SniperInputSample
     {
         public int sequence, source, intended, target_at_request, target_at_press, target_at_trigger;
-        public int press_frame=-1, trigger_frame=-1, trigger_count, observed_uses_delta, observed_charge_delta;
+        public int request_frame, press_frame=-1, trigger_frame=-1, trigger_count;
+        public int aim_adjustments, observed_uses_delta, observed_charge_delta, hand_after_click;
         public bool empty_control, press_coordinate_match;
-        public string health_before, health_after, trigger_stack;
+        public string aim, health_before, health_after, trigger_stack;
+        public SniperAimSnapshot at_request, at_press;
+    }
+
+    [Serializable]
+    sealed class SniperAimSnapshot
+    {
+        public float seconds, mouse_x, mouse_y, left, right, bottom, top;
+        public int hand;
+        public bool within_bounds, can_be_attacked;
     }
 
     static readonly List<SniperInputSample> sniperSamples=new List<SniperInputSample>();
@@ -238,6 +250,28 @@ public static partial class GodsPVZGameplayAuditR28
     static int sniperUses, sniperCharge;
     static float sniperObserveUntil, sniperFirstAttempt=-1;
     static bool sniperEmptyObserved;
+    static bool SniperCenterAim => SniperProbe && sniperSamples.Count(s=>!s.empty_control)%2==1;
+
+    static SniperAimSnapshot SampleSniperAim(Component target)
+    {
+        var mouse=Find("MouseManager");
+        var world=(Vector3)Read(mouse,"mouseWorldPosition");
+        var sample=new SniperAimSnapshot {
+            seconds=Time.time, mouse_x=world.x, mouse_y=world.y, hand=Int(mouse,"handItemType")
+        };
+        if(target==null)return sample;
+
+        float x=Convert.ToSingle(Read(target,"fX")), y=Convert.ToSingle(Read(target,"fY"));
+        float halfWidth=Convert.ToSingle(Read(target,"fW"))*.5f;
+        sample.left=x-halfWidth;
+        sample.right=x+halfWidth;
+        sample.bottom=y-Convert.ToSingle(Read(target,"fD"))*.5f;
+        sample.top=y+Convert.ToSingle(Read(target,"fH"));
+        sample.within_bounds=world.x>=sample.left&&world.x<=sample.right&&
+            world.y>=sample.bottom&&world.y<=sample.top;
+        sample.can_be_attacked=Equals(Call(target,"CanAttacked"),true);
+        return sample;
+    }
 
     static void StartSniperInput(Component source,Component target,Component resolved)
     {
@@ -249,7 +283,9 @@ public static partial class GodsPVZGameplayAuditR28
         if(sniperFirstAttempt<0)sniperFirstAttempt=Time.time;
         sniperSample=new SniperInputSample {
             sequence=report.last_input_sequence+1, source=Instance(source), intended=Instance(target),
-            target_at_request=Instance(resolved), empty_control=target==null, health_before=CombatHealth(target)
+            target_at_request=Instance(resolved), empty_control=target==null, health_before=CombatHealth(target),
+            aim=target==null?"empty":SniperCenterAim?"center":"previous",
+            request_frame=Time.frameCount, aim_adjustments=campaignAimAdjustments, at_request=SampleSniperAim(target)
         };
     }
 
@@ -275,6 +311,7 @@ public static partial class GodsPVZGameplayAuditR28
         sniperSample.press_frame=Time.frameCount;
         sniperSample.press_coordinate_match=pendingObservation.coordinate_match;
         sniperSample.target_at_press=Instance(Call(Find("MouseManager"),"GetZombieUnderMouse",0));
+        sniperSample.at_press=SampleSniperAim(sniperTarget);
     }
 
     static void ObserveSniperTrigger(string stack)
@@ -292,6 +329,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(sniperSample!=null) {
             if(Time.time<sniperObserveUntil)return true;
             sniperSample.health_after=CombatHealth(sniperTarget);
+            sniperSample.hand_after_click=Int(Find("MouseManager"),"handItemType");
             sniperSample.observed_uses_delta=Int(sniperSource,"numOfSkillBeenUsed")-sniperUses;
             sniperSample.observed_charge_delta=Int(Read(sniperSource,"skill"),"chargedLayer")-sniperCharge;
             sniperSamples.Add(sniperSample);
@@ -300,10 +338,9 @@ public static partial class GodsPVZGameplayAuditR28
                 sniperSample.press_coordinate_match&&sniperSample.target_at_press==0;
             sniperSample=null;
         }
-        int aimed=sniperSamples.Count(s=>!s.empty_control&&s.press_frame>=0&&s.press_coordinate_match);
-        int aligned=sniperSamples.Count(s=>!s.empty_control&&s.press_frame>=0&&s.press_coordinate_match&&s.target_at_press==s.intended);
-        bool coverage=sniperEmptyObserved&&(aligned>=2||aimed>=5);
-        if(!coverage&&report.observed_game_seconds<100f&&(sniperFirstAttempt<0||Time.time-sniperFirstAttempt<40f))
+        var pressed=sniperSamples.Where(s=>s.press_frame>=0&&s.press_coordinate_match);
+        bool coverage=sniperEmptyObserved&&pressed.Count(s=>s.aim=="previous")>=4&&pressed.Count(s=>s.aim=="center")>=4;
+        if(!coverage&&report.observed_game_seconds<140f&&(sniperFirstAttempt<0||Time.time-sniperFirstAttempt<95f))
             return false;
         Finish(coverage,coverage?"SNIPER_INPUT_DIAGNOSTIC_COMPLETE":"SNIPER_INPUT_DIAGNOSTIC_INCOMPLETE");
         return true;
