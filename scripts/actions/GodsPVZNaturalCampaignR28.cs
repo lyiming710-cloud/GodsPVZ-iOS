@@ -47,7 +47,7 @@ public static partial class GodsPVZGameplayAuditR28
         var save=CurrentSave();
         report.player_name=F(save,"playerName");
         report.save_level_before=Int(save,"adventureLevel");
-        int expectedProgress=SupportCampaignLongRoad?6:SupportCampaign?5:CampaignLevel;
+        int expectedProgress=SupportCampaign?(CampaignLevel>=5?CampaignLevel+1:5):CampaignLevel;
         RequireObserved(SupportCampaign?"support_replay_profile_loaded":"normal_campaign_progression",
             report.player_name==CampaignName&&report.save_level_before==expectedProgress,
             "player="+report.player_name+" unlocked="+report.save_level_before+" expected="+expectedProgress);
@@ -457,7 +457,9 @@ public static partial class GodsPVZGameplayAuditR28
     {
         plantsBeforePlacement=OnFieldCount();
         report.planting_attempts++;
-        if(CampaignTargetCell(board,Read(mouse,"plantPrefabOnHand"),campaignPlantColumn,campaignPlantRow,out var point)) {
+        var hand=Read(mouse,"plantPrefabOnHand");
+        if(SupportCampaignQuickWin)ObserveQuickWinPlantingRule(board,hand,campaignPlantColumn,campaignPlantRow);
+        if(CampaignTargetCell(board,hand,campaignPlantColumn,campaignPlantRow,out var point)) {
             Request(point,"plant "+report.selected_plant_id+" at column "+campaignPlantColumn+" lane "+campaignPlantRow);
         }else {
             Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel planting on a newly occupied or unavailable cell",mouseButton:1);
@@ -497,13 +499,14 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
-        int supportLane=SupportCampaignLongRoad?4:1;
+        int supportLane=SupportCampaignLongRoad||SupportCampaignQuickWin?4:1;
         if(SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)&&
             Buy(SwordSupportId,supportLane,3,2,4))return true;
         if(sniperOnly) {
             // Buy the first affordable defense before spending another input on sun.
             // Follow the lane of the nearest active threat, including the opening wave.
-            int[] sniperLanes=SupportCampaignLongRoad?new[]{3,5,4,2,1}:lanes;
+            int[] sniperLanes=SupportCampaignQuickWin?new[]{3,2,4}:
+                SupportCampaignLongRoad?new[]{3,5,4,2,1}:lanes;
             foreach(int row in sniperLanes)
                 if(Buy(0,row,1,2,3))return true;
             return false;
@@ -519,7 +522,7 @@ public static partial class GodsPVZGameplayAuditR28
         // defenders and away from the currently most threatened lanes.
         int sunflowers=plants.Count(p=>Int(p,"ID")==1);
         bool supportPlaced=plants.Any(p=>Int(p,"ID")==SwordSupportId);
-        bool saveForSniper=(CampaignLevel==3||SupportCampaignLongRoad)&&report.battle_attempts==1&&
+        bool saveForSniper=(CampaignLevel==3||SupportCampaignLongRoad||SupportCampaignQuickWin)&&report.battle_attempts==1&&
             !plants.Any(p=>Int(p,"ID")==0);
         int producerLimit=SupportCampaign&&!(SupportCampaignLongRoad&&supportPlaced)?1:2;
         if(!saveForSniper&&sunflowers<producerLimit&&enemies.All(z=>Int(z,"gridX")>3)) {

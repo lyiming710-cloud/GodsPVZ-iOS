@@ -10,10 +10,11 @@ public static partial class GodsPVZGameplayAuditR28
 {
     static bool SupportCampaign => DesktopPlay &&
         (CampaignCase=="natural_campaign_support_3"||CampaignCase=="natural_campaign_support_4"||
-            CampaignCase=="natural_campaign_support_5");
+            CampaignCase=="natural_campaign_support_5"||CampaignCase=="natural_campaign_support_6");
+    static bool SupportCampaignQuickWin => SupportCampaign&&CampaignLevel==6;
     static bool SupportCampaignLevelFour => SupportCampaign&&CampaignLevel==4;
     static bool SupportCampaignLongRoad => SupportCampaign&&CampaignLevel==5;
-    static bool SupportCampaignWithCherry => SupportCampaign&&(CampaignLevel==4||CampaignLevel==5);
+    static bool SupportCampaignWithCherry => SupportCampaign&&CampaignLevel>=4;
 
     static void RestoreSupportReplayReward(object save)
     {
@@ -254,6 +255,68 @@ public static partial class GodsPVZGameplayAuditR28
         Screenshot("long-road-start");
     }
 
+    static int quickWinPlantingBoard;
+    static bool quickWinPlantingRule, quickWinPairedPeas;
+    static Dictionary<int,(int Source,float X)> quickWinPeas=new Dictionary<int,(int,float)>();
+    static readonly Dictionary<int,(int Projectile,float Seconds)> quickWinLastPea=
+        new Dictionary<int,(int,float)>();
+
+    static void ObserveQuickWinStart()
+    {
+        var devices=All("Device");
+        var bans=devices.Where(d=>Int(d,"ID")==7).ToArray();
+        var roadblocks=devices.Where(d=>Int(d,"ID")==4).ToArray();
+        bool pairedRows=new[]{1,5}.All(row=>Enumerable.Range(1,6).All(column=>
+            bans.Any(d=>Int(d,"gridX")==column&&Int(d,"gridY")==row&&
+                F(d,"camp")== (row==1?"none":"plant"))));
+        bool originalRoadblocks= new[]{1,5}.All(row=>roadblocks.Any(d=>
+            Int(d,"gridX")==7&&Int(d,"gridY")==row&&F(d,"camp")=="plant"));
+        CheckNow("quick_win_authored_outer_lanes",
+            pairedRows&&originalRoadblocks&&bans.Length==12&&roadblocks.Length==2,
+            "no-plant devices="+bans.Length+" roadblocks="+roadblocks.Length);
+        Screenshot("quick-win-map");
+    }
+
+    static void ObserveQuickWinPlantingRule(MonoBehaviour board,object hand,int x,int row)
+    {
+        if(quickWinPlantingBoard==Instance(board))return;
+        quickWinPlantingBoard=Instance(board);
+        var bans=All("Device").Where(d=>Int(d,"ID")==7);
+        var blocked=bans.Count(d=>Equals(Call(Call(board,"GetGrid",Int(d,"gridX"),Int(d,"gridY")),
+            "CanPlanting",hand),false));
+        bool allowed=Equals(Call(Call(board,"GetGrid",x,row),"CanPlanting",hand),true);
+        quickWinPlantingRule|=blocked==12&&allowed;
+        Event("QUICK_WIN_PLANTING_RULE_OBSERVED",Instance(board),Instance(hand),0,
+            "blocked="+blocked+" valid control ("+x+","+row+")="+allowed);
+    }
+
+    static void ObserveQuickWinPeas()
+    {
+        var active=new Dictionary<int,(int Source,float X)>();
+        foreach(var projectile in All("Projectile")) {
+            var shooter=Read(projectile,"origin_Zombie")as Component;
+            if(Int(projectile,"ID")!=0||Int(shooter,"ID")!=8)continue;
+            var speed=(Vector3)Read(projectile,"speed");
+            if(speed.x>=0)continue;
+            int shot=Instance(projectile),source=Instance(shooter);
+            float x=Number(projectile,"fX");
+            active[shot]=(source,x);
+            if(quickWinPeas.TryGetValue(shot,out var old)&&old.Source==source&&x<=old.X)continue;
+            Event("QUICK_WIN_DOUBLE_PEA_LAUNCH",shot,0,source,
+                "shooter="+source+" seconds="+Time.time+" speed_x="+speed.x+
+                " damage="+F(Read(projectile,"damage"),"damagePoint"));
+            if(quickWinLastPea.TryGetValue(source,out var previous)&&previous.Projectile!=shot&&
+                Time.time-previous.Seconds<=.9f) {
+                Event("QUICK_WIN_DOUBLE_PEA_PAIR",shot,0,source,
+                    "first="+previous.Projectile+" second="+shot+" gap_seconds="+(Time.time-previous.Seconds));
+                if(!quickWinPairedPeas)Screenshot("quick-win-double-pea-pair");
+                quickWinPairedPeas=true;
+            }
+            quickWinLastPea[source]=(shot,Time.time);
+        }
+        quickWinPeas=active;
+    }
+
     static void CheckSupportReplayOutcome()
     {
         CheckNow("support_replay_won",report.whole_level_completed&&report.settlement_observed&&
@@ -266,5 +329,11 @@ public static partial class GodsPVZGameplayAuditR28
         if(SupportCampaignWithCherry)
             CheckNow("cherry_blaster_skill_emitted_both_directions",campaignVerifiedSkills.Contains(2),
                 "original skill callback emitted a new left and right projectile owned by the live Cherry Blaster");
+        if(SupportCampaignQuickWin) {
+            CheckNow("quick_win_forbidden_cells_reject_planting",quickWinPlantingRule,
+                "live plant in hand: all 12 forbidden cells denied; a legal cell allowed");
+            CheckNow("quick_win_double_peashooter_emits_two_peas",quickWinPairedPeas,
+                "two distinct left-moving peas from one double peashooter in the same burst");
+        }
     }
 }

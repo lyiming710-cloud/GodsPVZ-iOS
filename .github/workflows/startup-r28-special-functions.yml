@@ -464,11 +464,11 @@ jobs:
 
         '
     - name: Download the naturally earned Adventure checkpoint
-      if: inputs.desktop_play && (inputs.cases == 'natural_campaign_resume_2' || inputs.cases == 'natural_campaign_resume_3' || inputs.cases == 'natural_campaign_sniper_probe' || inputs.cases == 'natural_campaign_support_3' || inputs.cases == 'natural_campaign_support_4' || inputs.cases == 'natural_campaign_support_5')
+      if: inputs.desktop_play && (inputs.cases == 'natural_campaign_resume_2' || inputs.cases == 'natural_campaign_resume_3' || inputs.cases == 'natural_campaign_sniper_probe' || inputs.cases == 'natural_campaign_support_3' || inputs.cases == 'natural_campaign_support_4' || inputs.cases == 'natural_campaign_support_5' || inputs.cases == 'natural_campaign_support_6')
       uses: actions/download-artifact@v4
       with:
         github-token: ${{ github.token }}
-        run-id: ${{ inputs.cases == 'natural_campaign_support_5' && '47002608072' || inputs.cases == 'natural_campaign_resume_2' && '46647959210' || '46736854827' }}
+        run-id: ${{ inputs.cases == 'natural_campaign_support_6' && '47007393944' || inputs.cases == 'natural_campaign_support_5' && '47002608072' || inputs.cases == 'natural_campaign_resume_2' && '46647959210' || '46736854827' }}
         name: STARTUP-R28-DESKTOP-UI
         path: ${{ runner.temp }}/r28-natural-checkpoint
     - name: Play the requested desktop route in Unity
@@ -489,7 +489,11 @@ jobs:
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
         if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_play ] && [[ "$GODSPVZ_MENU_CASES" = natural_campaign_* ]]; then
           levels="1 2 3 4"
-          if [ "$GODSPVZ_MENU_CASES" = natural_campaign_support_5 ]; then
+          if [ "$GODSPVZ_MENU_CASES" = natural_campaign_support_6 ]; then
+            levels="6"
+            earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-5/SUPPORTED-CAMPAIGN-SAVE.json"
+            printf '%s  %s\n' 4884f6ed0294c0845c59c5de27c912a47f94fe578ff1d375b80e275b646088b8 "$earned" | sha256sum --check
+          elif [ "$GODSPVZ_MENU_CASES" = natural_campaign_support_5 ]; then
             levels="5"
             earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-4/SUPPORTED-CAMPAIGN-SAVE.json"
             printf '%s  %s\n' 317de731f73860e4984e5cf3a11bd6e28bf89a6367f64a821d5e9806317f761f "$earned" | sha256sum --check

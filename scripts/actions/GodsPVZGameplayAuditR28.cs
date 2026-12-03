@@ -290,7 +290,9 @@ public static partial class GodsPVZGameplayAuditR28
         if(SupportCampaign)ObserveCampaignOwnSkills();
         if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));
             if(SupportCampaignLongRoad)ObserveLongRoadStart(b);
+            if(SupportCampaignQuickWin)ObserveQuickWinStart();
         }
+        if(SupportCampaignQuickWin)ObserveQuickWinPeas();
         report.observed_game_seconds=Time.time-report.board_start_time;
         if(DesktopBattle)ObserveBattleVisuals(b);
         if(Time.unscaledTime-lastScreen>=15){Screenshot("combat");lastScreen=Time.unscaledTime;}
@@ -399,8 +401,8 @@ public static partial class GodsPVZGameplayAuditR28
                 FollowupPlay?"REAL_UNITY_RESTORED_PROFILE_NEXT_LEVEL_PLAY":
                 ReloadSave?"REAL_UNITY_RESTART_AND_SAVE_RELOAD":"REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
             if(SupportCampaign) {
-                report.limits.Add(SupportCampaignLongRoad
-                    ?"Loaded the game-written Adventure 1-4 replay save byte-for-byte, retaining its earned plants and progress. The original Adventure 5 map is loaded by the entry API."
+                report.limits.Add(CampaignLevel>=5
+                    ?"Loaded the game-written Adventure 1-"+(CampaignLevel-1)+" replay save byte-for-byte. The entry API selects the original Adventure "+CampaignLevel+" map."
                     :"The earned 1-3 profile was copied with adventure progress 5 to open the original support UI. Replay loads original Adventure "+CampaignLevel+" directly; the battle uses desktop input.");
                 if(SupportCampaignLevelFour)report.limits.Add("Restored Adventure 3's Cherry Blaster reward in the disposable replay profile because the prior win did not archive its save.");
             }
@@ -710,7 +712,7 @@ public static partial class GodsPVZGameplayAuditR28
         }
         previousSkillButtonPoint=null;
         bool openingWithSupport=SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId);
-        if(CampaignCombat&&(CampaignLevel==3||SupportCampaignLongRoad)&&!openingWithSupport&&!plants.Any(p=>Int(p,"ID")==0)&&
+        if(CampaignCombat&&(CampaignLevel==3||SupportCampaignLongRoad||SupportCampaignQuickWin)&&!openingWithSupport&&!plants.Any(p=>Int(p,"ID")==0)&&
             BuyCampaignPlant(board,plants,sniperOnly:true))return true;
         var charged=CampaignCombat
             ?plants.Where(p=>CampaignSkillAvailable(p)&&CampaignWantsSkill(p))
