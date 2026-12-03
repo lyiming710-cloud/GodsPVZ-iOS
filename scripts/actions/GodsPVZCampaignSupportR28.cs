@@ -10,7 +10,8 @@ public static partial class GodsPVZGameplayAuditR28
 {
     static bool SupportCampaign => DesktopPlay &&
         (CampaignCase=="natural_campaign_support_3"||CampaignCase=="natural_campaign_support_4"||
-            CampaignCase=="natural_campaign_support_5"||CampaignCase=="natural_campaign_support_6");
+            CampaignCase=="natural_campaign_support_5"||CampaignCase=="natural_campaign_support_6"||QuickWinGridProbe);
+    static bool QuickWinGridProbe => DesktopPlay&&CampaignCase=="natural_campaign_support_6_grid";
     static bool SupportCampaignQuickWin => SupportCampaign&&CampaignLevel==6;
     static bool SupportCampaignLevelFour => SupportCampaign&&CampaignLevel==4;
     static bool SupportCampaignLongRoad => SupportCampaign&&CampaignLevel==5;
@@ -37,7 +38,7 @@ public static partial class GodsPVZGameplayAuditR28
 
     static bool ClaimCampaignSupport(MonoBehaviour board)
     {
-        if(!SupportCampaign)return false;
+        if(!SupportCampaign||QuickWinGridProbe)return false;
         if(campaignSupportBoard!=Instance(board)) {
             campaignSupportBoard=Instance(board);
             campaignSupportStep=CampaignSupportStep.Pause;
@@ -288,6 +289,52 @@ public static partial class GodsPVZGameplayAuditR28
         quickWinPlantingRule|=blocked==12&&allowed;
         Event("QUICK_WIN_PLANTING_RULE_OBSERVED",Instance(board),Instance(hand),0,
             "blocked="+blocked+" valid control ("+x+","+row+")="+allowed);
+    }
+
+    enum QuickWinGridStep { TakeCard, ObserveBlockedClick, ObserveLegalPlant }
+    static QuickWinGridStep quickWinGridStep;
+    static int quickWinSunBeforeClick,quickWinBlockedSequence;
+
+    static bool TryQuickWinGridProbe(MonoBehaviour board,MonoBehaviour mouse)
+    {
+        if(!QuickWinGridProbe)return false;
+        int sun=Int(Read(board,"sunManager"),"sunPoint");
+        if(quickWinGridStep==QuickWinGridStep.TakeCard) {
+            if(!CompletePlantHand(mouse))return false;
+            var hand=Read(mouse,"plantPrefabOnHand");
+            ObserveQuickWinPlantingRule(board,hand,campaignPlantColumn,campaignPlantRow);
+            var config=Read(board,"boardConfig");
+            var forbidden=(Vector3)Call(config,"GetGridCenterPosition",2,1);
+            if(!ScreenPoint(forbidden,out var point))throw new InvalidOperationException("Forbidden cell is outside the battle viewport");
+            quickWinSunBeforeClick=sun;
+            quickWinBlockedSequence=report.last_input_sequence+1;
+            quickWinGridStep=QuickWinGridStep.ObserveBlockedClick;
+            Request(point,"try to plant in the original forbidden cell (2,1)");
+            return true;
+        }
+        if(quickWinGridStep==QuickWinGridStep.ObserveBlockedClick) {
+            var click=report.input_observations.Single(o=>o.sequence==quickWinBlockedSequence);
+            var banned=Call(board,"GetGrid",2,1);
+            bool untouched=Int(mouse,"GridX")==2&&Int(mouse,"GridY")==1&&
+                !Live(Read(banned,"plant_common"))&&sun==quickWinSunBeforeClick;
+            CheckNow("quick_win_forbidden_click_rejected",
+                click.coordinate_match&&click.button_seen&&untouched,"grid=(2,1) sun="+quickWinSunBeforeClick+" -> "+sun);
+            Screenshot("quick-win-forbidden-click");
+            quickWinGridStep=QuickWinGridStep.ObserveLegalPlant;
+            return false;
+        }
+        var planted=All("Plant").FirstOrDefault(p=>Bool(p,"isOnField"));
+        if(planted==null)return false;
+        CheckNow("quick_win_legal_grass_click_accepted",Int(planted,"GridX")==campaignPlantColumn&&
+            Int(planted,"GridY")==campaignPlantRow&&sun<quickWinSunBeforeClick,
+            "grid=("+Int(planted,"GridX")+","+Int(planted,"GridY")+") sun="+quickWinSunBeforeClick+" -> "+sun);
+        CheckNow("quick_win_all_twelve_forbidden_cells_rejected",quickWinPlantingRule,
+            "original eligibility check with the live plant from the card bank");
+        Screenshot("quick-win-legal-plant");
+        bool passed=report.checks.All(c=>c.pass||c.name.StartsWith("os_click_observed_",StringComparison.Ordinal))
+            &&report.runtime_errors.Count==0;
+        Finish(passed,passed?"QUICK_WIN_GRID_DEVICE_FIX_VERIFIED":"QUICK_WIN_GRID_DEVICE_FIX_FAILED");
+        return true;
     }
 
     static void ObserveQuickWinPeas()

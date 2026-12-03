@@ -292,7 +292,7 @@ public static partial class GodsPVZGameplayAuditR28
             if(SupportCampaignLongRoad)ObserveLongRoadStart(b);
             if(SupportCampaignQuickWin)ObserveQuickWinStart();
         }
-        if(SupportCampaignQuickWin)ObserveQuickWinPeas();
+        if(SupportCampaignQuickWin&&!QuickWinGridProbe)ObserveQuickWinPeas();
         report.observed_game_seconds=Time.time-report.board_start_time;
         if(DesktopBattle)ObserveBattleVisuals(b);
         if(Time.unscaledTime-lastScreen>=15){Screenshot("combat");lastScreen=Time.unscaledTime;}
@@ -395,7 +395,8 @@ public static partial class GodsPVZGameplayAuditR28
         if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Gameplay candidate hash mismatch");
         report=new Report{candidate_sha256=Expected,workflow_head=Environment.GetEnvironmentVariable("GITHUB_SHA")};Save();
         if(DesktopUi){
-            report.scope=SupportCampaign?"REAL_UNITY_SUPPORTED_ADVENTURE_REPLAY_AND_OWN_SKILL_EFFECTS":
+            report.scope=QuickWinGridProbe?"REAL_UNITY_FORBIDDEN_AND_LEGAL_PLANTING_INPUT":
+                SupportCampaign?"REAL_UNITY_SUPPORTED_ADVENTURE_REPLAY_AND_OWN_SKILL_EFFECTS":
                 SniperProbe?"REAL_UNITY_SNIPER_DISPATCH_OBSERVATION_BUILD":DesktopMenu?"REAL_UNITY_MAIN_MENU_WITH_DISPOSABLE_UNLOCKED_PROFILE_AND_XTEST":
                 DesktopPlay?"REAL_UNITY_ADVENTURE_PLAYTHROUGH_WITH_OS_MOUSE_INPUT":
                 FollowupPlay?"REAL_UNITY_RESTORED_PROFILE_NEXT_LEVEL_PLAY":
@@ -622,6 +623,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(Bool(board,"isFinished"))return CollectLevelAward(board);
 
         var mouse=Find("MouseManager");
+        if(TryQuickWinGridProbe(board,mouse))return true;
         var skillOwner=Read(mouse,"skillOnHandOwnerPlant")as Component;
         if(CampaignCombat)ObserveCampaignShots(skillOwner);
         if(SniperProbe&&CollectSniperProbe())return true;

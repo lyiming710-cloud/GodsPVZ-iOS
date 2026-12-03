@@ -407,6 +407,8 @@ jobs:
             DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_death_selection.py --project "$PROJECT" --evidence "$OUT/evidence")"
             if [ "$GODSPVZ_MENU_CASES" = natural_campaign_sniper_probe ]; then
               DESKTOP_DLL="$(python3 scripts/actions/trace_startup_r28_sniper_dispatch.py --project "$PROJECT" --evidence "$OUT/evidence")"
+            else
+              DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_grid_device_occupancy.py --project "$PROJECT" --evidence "$OUT/evidence")"
             fi
           fi
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
@@ -464,11 +466,11 @@ jobs:
 
         '
     - name: Download the naturally earned Adventure checkpoint
-      if: inputs.desktop_play && (inputs.cases == 'natural_campaign_resume_2' || inputs.cases == 'natural_campaign_resume_3' || inputs.cases == 'natural_campaign_sniper_probe' || inputs.cases == 'natural_campaign_support_3' || inputs.cases == 'natural_campaign_support_4' || inputs.cases == 'natural_campaign_support_5' || inputs.cases == 'natural_campaign_support_6')
+      if: inputs.desktop_play && (inputs.cases == 'natural_campaign_resume_2' || inputs.cases == 'natural_campaign_resume_3' || inputs.cases == 'natural_campaign_sniper_probe' || inputs.cases == 'natural_campaign_support_3' || inputs.cases == 'natural_campaign_support_4' || inputs.cases == 'natural_campaign_support_5' || inputs.cases == 'natural_campaign_support_6' || inputs.cases == 'natural_campaign_support_6_grid')
       uses: actions/download-artifact@v4
       with:
         github-token: ${{ github.token }}
-        run-id: ${{ inputs.cases == 'natural_campaign_support_6' && '47007393944' || inputs.cases == 'natural_campaign_support_5' && '47002608072' || inputs.cases == 'natural_campaign_resume_2' && '46647959210' || '46736854827' }}
+        run-id: ${{ (inputs.cases == 'natural_campaign_support_6' || inputs.cases == 'natural_campaign_support_6_grid') && '47007393944' || inputs.cases == 'natural_campaign_support_5' && '47002608072' || inputs.cases == 'natural_campaign_resume_2' && '46647959210' || '46736854827' }}
         name: STARTUP-R28-DESKTOP-UI
         path: ${{ runner.temp }}/r28-natural-checkpoint
     - name: Play the requested desktop route in Unity
@@ -489,7 +491,7 @@ jobs:
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
         if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_play ] && [[ "$GODSPVZ_MENU_CASES" = natural_campaign_* ]]; then
           levels="1 2 3 4"
-          if [ "$GODSPVZ_MENU_CASES" = natural_campaign_support_6 ]; then
+          if [[ "$GODSPVZ_MENU_CASES" = natural_campaign_support_6 || "$GODSPVZ_MENU_CASES" = natural_campaign_support_6_grid ]]; then
             levels="6"
             earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-5/SUPPORTED-CAMPAIGN-SAVE.json"
             printf '%s  %s\n' 4884f6ed0294c0845c59c5de27c912a47f94fe578ff1d375b80e275b646088b8 "$earned" | sha256sum --check
@@ -622,6 +624,7 @@ jobs:
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/HOST-RESULT.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/OS-INPUT-COMMANDS.json
           ${{ runner.temp }}/stage9-startup-r2/evidence/r28-sniper-dispatch-trace.json
+          ${{ runner.temp }}/stage9-startup-r2/evidence/r28-grid-device-occupancy.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/BATTLE-STATE.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/COMBAT-EVENTS.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/UNIT-TRAJECTORIES.jsonl
