@@ -23,8 +23,8 @@ public static partial class GodsPVZGameplayAuditR28
     [Serializable] public class InputAck { public int sequence,exit_code;public string phase,detail; }
     [Serializable] public class InputObservation { public int sequence,pressed_frame,completed_frame,mouse_button;public string context,kind;public bool button_seen,coordinate_match;public float wanted_x,wanted_y,observed_x,observed_y; }
     [Serializable] public class PathNodeRow {public int grid_x,grid_y;public string x,y,z,waiting,arrived,is_end,original;}
-    [Serializable] public class UnitRow { public string kind,utc,time,x,y,z,health,armor1,armor2,attack_countdown,attack_effect_countdown,hit_count,logical_x,logical_y,logical_z;public int frame,instance,ID,grid_x,grid_y,source_plant,target_zombie,path_count,path_grid_x,path_grid_y;public string path_x,path_y,path_waiting,waiting,stance,dead,on_field,wave,camp;public bool active,enabled,path_nodes_truncated;public List<PathNodeRow> path_nodes=new List<PathNodeRow>(); }
-    [Serializable] public class DeviceRow {public string utc,route,name,hierarchy,animation_group,hp_ui,ice_ui,health,broken_level;public int frame,instance,ID,animation_sprite_count;public bool active,enabled;public List<string> animation_sprites=new List<string>(),actual_renderers=new List<string>();}
+    [Serializable] public class UnitRow { public string kind,utc,time,x,y,z,health,armor1,armor2,attack_countdown,attack_effect_countdown,hit_count,logical_x,logical_y,logical_z;public int frame,instance,ID,grid_x,grid_y,source_plant,source_zombie,target_zombie,target_device,path_count,path_grid_x,path_grid_y;public string path_x,path_y,path_waiting,waiting,stance,dead,on_field,wave,camp;public bool active,enabled,path_nodes_truncated;public List<PathNodeRow> path_nodes=new List<PathNodeRow>(); }
+    [Serializable] public class DeviceRow {public string utc,route,name,hierarchy,animation_group,hp_ui,ice_ui,health,broken_level,camp;public int frame,instance,ID,grid_x,grid_y,animation_sprite_count;public bool active,enabled,broken;public List<string> animation_sprites=new List<string>(),actual_renderers=new List<string>();}
     [Serializable] public class EventRow { public string utc,kind,detail;public int frame,unit,source_plant,target; }
     [Serializable] public class ErrorRow { public string message,stack;public int count; }
     [Serializable] public class PortraitRow { public int plant_id;public string plant,sprite,asset;public bool matches_registry; }
@@ -62,7 +62,7 @@ public static partial class GodsPVZGameplayAuditR28
     static bool DesktopBattle => DesktopPlay || FollowupPlay;
     static bool ReloadSave => Route=="desktop_reload_save" || FollowupPlay;
     static bool DesktopUi => Route=="desktop_ui" || DesktopPlay || ReloadSave || DesktopMenu;
-    static int WallLimit => DesktopPlay || DesktopMenu ? 1100 : 420;
+    static int WallLimit => SupportCampaignLongRoad ? 1950 : DesktopPlay || DesktopMenu ? 1100 : 420;
     static Component aimedPlant;
     static int layersBeforeShot, aimedZombie;
     static bool skillAimMoveRequested;
@@ -246,7 +246,8 @@ public static partial class GodsPVZGameplayAuditR28
     static string BankAnimatorHide() {var animator=Read(Read(Find("Board"),"banks"),"animator");if(!Live(animator))return "null";var method=animator.GetType().GetMethod("GetBool",new[]{typeof(string)});return method==null?"UNSUPPORTED_GETBOOL":S(method.Invoke(animator,new object[]{"hide"}));}
     static DeviceRow DeviceSnapshot(MonoBehaviour d,string route) {
         var group=Read(d,"animationGroup")as GameObject;var sprites=Read(d,"animationSprites")as IList;
-        var row=new DeviceRow{utc=DateTime.UtcNow.ToString("o"),route=route,frame=Time.frameCount,instance=d.GetInstanceID(),ID=Int(d,"ID"),name=d.name,hierarchy=Hierarchy(d.transform),active=d.gameObject.activeInHierarchy,enabled=d.enabled,animation_group=group==null?"null":Hierarchy(group.transform),animation_sprite_count=ObservedCount(sprites),health=F(d,"healthPoint"),broken_level=F(d,"brokenLevel"),hp_ui=F(d,"hpUIController"),ice_ui=F(d,"iceUIController")};
+        var row=new DeviceRow{utc=DateTime.UtcNow.ToString("o"),route=route,frame=Time.frameCount,instance=d.GetInstanceID(),ID=Int(d,"ID"),name=d.name,hierarchy=Hierarchy(d.transform),active=d.gameObject.activeInHierarchy,enabled=d.enabled,animation_group=group==null?"null":Hierarchy(group.transform),animation_sprite_count=ObservedCount(sprites),health=F(d,"healthPoint"),broken_level=F(d,"brokenLevel"),grid_x=Int(d,"gridX"),grid_y=Int(d,"gridY"),
+            camp=F(d,"camp"),broken=Bool(d,"broken"),hp_ui=F(d,"hpUIController"),ice_ui=F(d,"iceUIController")};
         if(sprites!=null)foreach(var value in sprites){var go=value as GameObject;row.animation_sprites.Add(go==null?"null":Hierarchy(go.transform)+" instance="+go.GetInstanceID()+" renderer="+(go.GetComponent<SpriteRenderer>()!=null));}
         if(group!=null)foreach(var sr in group.GetComponentsInChildren<SpriteRenderer>(true))row.actual_renderers.Add(Hierarchy(sr.transform)+" active="+sr.gameObject.activeInHierarchy+" enabled="+sr.enabled+" sprite="+(sr.sprite==null?"null":sr.sprite.name));
         return row;
@@ -287,7 +288,9 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(!Bool(b,"gameStart"))return;
         if(SupportCampaign)ObserveCampaignOwnSkills();
-        if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));}
+        if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));
+            if(SupportCampaignLongRoad)ObserveLongRoadStart(b);
+        }
         report.observed_game_seconds=Time.time-report.board_start_time;
         if(DesktopBattle)ObserveBattleVisuals(b);
         if(Time.unscaledTime-lastScreen>=15){Screenshot("combat");lastScreen=Time.unscaledTime;}
@@ -295,7 +298,8 @@ public static partial class GodsPVZGameplayAuditR28
         foreach(string kind in new[]{"Zombie","Plant","Projectile"})foreach(var c in SceneUnits(kind)){
             // Retain inactive scene units too. Raw presence is not combat progress.
             // Active/on-field requirements are applied only to progress counters.
-            Vector3 pos=c.transform.position;var row=new UnitRow{kind=kind,utc=DateTime.UtcNow.ToString("o"),time=Time.time.ToString("R",CultureInfo.InvariantCulture),frame=Time.frameCount,instance=c.GetInstanceID(),ID=Int(c,"ID"),x=pos.x.ToString("R",CultureInfo.InvariantCulture),y=pos.y.ToString("R",CultureInfo.InvariantCulture),z=pos.z.ToString("R",CultureInfo.InvariantCulture),health=F(c,"healthPoint"),armor1=F(c,"armor1Point"),armor2=F(c,"armor2Point"),logical_x=F(c,"fX"),logical_y=F(c,"fY"),logical_z=F(c,"fZ"),grid_x=Int(c,kind=="Plant"?"GridX":"gridX"),grid_y=Int(c,kind=="Plant"?"GridY":"gridY"),attack_countdown=F(c,"attackIntervalCountdown"),attack_effect_countdown=F(c,"attackEffectCountdown"),target_zombie=Instance(Read(c,"targetZombie")),source_plant=Instance(Read(c,"origin_Plant")),hit_count=F(c,"hitNum"),waiting=F(c,"waitingTime"),stance=F(c,"isStant"),dead=F(c,"isDied"),on_field=F(c,kind=="Plant"?"isOnField":"isOnBoard"),wave=F(c,"wave"),camp=F(c,"camp"),path_count=-1};
+            Vector3 pos=c.transform.position;var row=new UnitRow{kind=kind,utc=DateTime.UtcNow.ToString("o"),time=Time.time.ToString("R",CultureInfo.InvariantCulture),frame=Time.frameCount,instance=c.GetInstanceID(),ID=Int(c,"ID"),x=pos.x.ToString("R",CultureInfo.InvariantCulture),y=pos.y.ToString("R",CultureInfo.InvariantCulture),z=pos.z.ToString("R",CultureInfo.InvariantCulture),health=F(c,"healthPoint"),armor1=F(c,"armor1Point"),armor2=F(c,"armor2Point"),logical_x=F(c,"fX"),logical_y=F(c,"fY"),logical_z=F(c,"fZ"),grid_x=Int(c,kind=="Plant"?"GridX":"gridX"),grid_y=Int(c,kind=="Plant"?"GridY":"gridY"),attack_countdown=F(c,"attackIntervalCountdown"),attack_effect_countdown=F(c,"attackEffectCountdown"),target_zombie=Instance(Read(c,"targetZombie")),source_plant=Instance(Read(c,"origin_Plant")),source_zombie=Instance(Read(c,"origin_Zombie")),
+                target_device=Instance(Read(c,"targetDevice")),hit_count=F(c,"hitNum"),waiting=F(c,"waitingTime"),stance=F(c,"isStant"),dead=F(c,"isDied"),on_field=F(c,kind=="Plant"?"isOnField":"isOnBoard"),wave=F(c,"wave"),camp=F(c,"camp"),path_count=-1};
             var path=Read(c,"path") as IList;if(path!=null){row.path_count=path.Count;if(path.Count>0){var node=path[0];row.path_grid_x=Int(node,"gridX");row.path_grid_y=Int(node,"gridY");object point=Read(node,"position");if(point is Vector3){var p=(Vector3)point;row.path_x=p.x.ToString("R",CultureInfo.InvariantCulture);row.path_y=p.y.ToString("R",CultureInfo.InvariantCulture);}row.path_waiting=F(node,"waitingTime");}}
             if(path!=null){row.path_nodes_truncated=path.Count>1024;for(int k=0;k<Math.Min(path.Count,1024);k++){var node=path[k];object point=Read(node,"position");var n=new PathNodeRow{grid_x=Int(node,"gridX"),grid_y=Int(node,"gridY"),waiting=F(node,"waitingTime"),arrived=F(node,"arrived"),is_end=F(node,"isEnd"),original=F(node,"original")};if(point is Vector3){var p=(Vector3)point;n.x=p.x.ToString("R",CultureInfo.InvariantCulture);n.y=p.y.ToString("R",CultureInfo.InvariantCulture);n.z=p.z.ToString("R",CultureInfo.InvariantCulture);}row.path_nodes.Add(n);}}
             row.active=c.gameObject.activeInHierarchy;row.enabled=c.enabled;
@@ -395,7 +399,9 @@ public static partial class GodsPVZGameplayAuditR28
                 FollowupPlay?"REAL_UNITY_RESTORED_PROFILE_NEXT_LEVEL_PLAY":
                 ReloadSave?"REAL_UNITY_RESTART_AND_SAVE_RELOAD":"REAL_UNITY_EDITOR_OS_INPUT_FROM_MAIN_MENU_TO_BOARD_AND_BACK";
             if(SupportCampaign) {
-                report.limits.Add("The earned 1-3 profile was copied with adventure progress 5 to open the original support UI. Replay loads original Adventure "+CampaignLevel+" directly; the battle uses desktop input.");
+                report.limits.Add(SupportCampaignLongRoad
+                    ?"Loaded the game-written Adventure 1-4 replay save byte-for-byte, retaining its earned plants and progress. The original Adventure 5 map is loaded by the entry API."
+                    :"The earned 1-3 profile was copied with adventure progress 5 to open the original support UI. Replay loads original Adventure "+CampaignLevel+" directly; the battle uses desktop input.");
                 if(SupportCampaignLevelFour)report.limits.Add("Restored Adventure 3's Cherry Blaster reward in the disposable replay profile because the prior win did not archive its save.");
             }
             report.entry_route=SupportCampaign?"Original Adventure replay with original pause Help support":
@@ -704,7 +710,7 @@ public static partial class GodsPVZGameplayAuditR28
         }
         previousSkillButtonPoint=null;
         bool openingWithSupport=SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId);
-        if(CampaignCombat&&CampaignLevel==3&&!openingWithSupport&&!plants.Any(p=>Int(p,"ID")==0)&&
+        if(CampaignCombat&&(CampaignLevel==3||SupportCampaignLongRoad)&&!openingWithSupport&&!plants.Any(p=>Int(p,"ID")==0)&&
             BuyCampaignPlant(board,plants,sniperOnly:true))return true;
         var charged=CampaignCombat
             ?plants.Where(p=>CampaignSkillAvailable(p)&&CampaignWantsSkill(p))

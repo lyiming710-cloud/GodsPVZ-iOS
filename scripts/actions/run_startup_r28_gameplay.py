@@ -28,7 +28,10 @@ def main():
         '9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364')
     assert hashlib.sha256(plugin.read_bytes()).hexdigest() == expected
     env = dict(os.environ, GODSPVZ_GAMEPLAY_OUTPUT=str(output))
-    wall_limit = 1200 if env.get('GODSPVZ_GAMEPLAY_ROUTE') in ('desktop_play', 'desktop_menu') else 500
+    if env.get('GODSPVZ_MENU_CASES') == 'natural_campaign_support_5':
+        wall_limit = 2050
+    else:
+        wall_limit = 1200 if env.get('GODSPVZ_GAMEPLAY_ROUTE') in ('desktop_play', 'desktop_menu') else 500
     command = [args.unity, '-force-glcore', '-disable-assembly-updater', 'GodsPVZRuntime1.dll', '-projectPath', args.project,
                '-executeMethod', 'GodsPVZGameplayAuditR28.Begin',
                '-logFile', str(output / 'gameplay-unity.log')]

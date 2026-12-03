@@ -47,7 +47,7 @@ public static partial class GodsPVZGameplayAuditR28
         var save=CurrentSave();
         report.player_name=F(save,"playerName");
         report.save_level_before=Int(save,"adventureLevel");
-        int expectedProgress=SupportCampaign?5:CampaignLevel;
+        int expectedProgress=SupportCampaignLongRoad?6:SupportCampaign?5:CampaignLevel;
         RequireObserved(SupportCampaign?"support_replay_profile_loaded":"normal_campaign_progression",
             report.player_name==CampaignName&&report.save_level_before==expectedProgress,
             "player="+report.player_name+" unlocked="+report.save_level_before+" expected="+expectedProgress);
@@ -115,7 +115,7 @@ public static partial class GodsPVZGameplayAuditR28
     static bool CampaignWantsSkill(Component plant)
     {
         // Cherry Blaster's first skill fires through its normal attack sequence.
-        if(SupportCampaignLevelFour&&Int(plant,"ID")==2)return false;
+        if(SupportCampaignWithCherry&&Int(plant,"ID")==2)return false;
         if(Bool(Read(plant,"skill"),"needManualSeek"))return CampaignSkillTarget(plant,out _)!=null;
         if(Int(plant,"ID")!=1)return CampaignSkillTarget(plant,out _)!=null;
         return Int(Read(Find("Board"),"sunManager"),"sunPoint")<900&&
@@ -171,7 +171,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(!SupportCampaign||Int(zombie,"ID")!=1)return false;
         int row=Int(zombie,"gridY");
         if(CampaignLevel==3)return Int(zombie,"wave")==9&&row==1;
-        return (row==1||row==3)&&Int(zombie,"gridX")<=8;
+        return SupportCampaignLevelFour&&(row==1||row==3)&&Int(zombie,"gridX")<=8;
     }
 
     static Component campaignSkillPressed, observedAimOwner;
@@ -497,18 +497,19 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
-        const int supportLane=1;
+        int supportLane=SupportCampaignLongRoad?4:1;
         if(SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)&&
             Buy(SwordSupportId,supportLane,3,2,4))return true;
         if(sniperOnly) {
             // Buy the first affordable defense before spending another input on sun.
             // Follow the lane of the nearest active threat, including the opening wave.
-            foreach(int row in lanes)
+            int[] sniperLanes=SupportCampaignLongRoad?new[]{3,5,4,2,1}:lanes;
+            foreach(int row in sniperLanes)
                 if(Buy(0,row,1,2,3))return true;
             return false;
         }
 
-        if(!SupportCampaignLevelFour) {
+        if(!SupportCampaignWithCherry) {
             foreach(int row in lanes) {
                 if(Threat(row)<3||!enemies.Any(z=>Int(z,"gridY")==row&&Int(z,"gridX")<=6))continue;
                 if(Buy(2,row,3,4,2,5))return true;
@@ -517,17 +518,18 @@ public static partial class GodsPVZGameplayAuditR28
         // Fund the economy from the starting budget. Keep sun producers behind
         // defenders and away from the currently most threatened lanes.
         int sunflowers=plants.Count(p=>Int(p,"ID")==1);
-        bool saveForSniper=CampaignLevel==3&&report.battle_attempts==1&&
+        bool supportPlaced=plants.Any(p=>Int(p,"ID")==SwordSupportId);
+        bool saveForSniper=(CampaignLevel==3||SupportCampaignLongRoad)&&report.battle_attempts==1&&
             !plants.Any(p=>Int(p,"ID")==0);
-        if(!saveForSniper&&sunflowers<(SupportCampaign?1:2)&&enemies.All(z=>Int(z,"gridX")>3)) {
-            var economyLanes=CampaignLevel==3?new[]{4,2,3,1,5}:opening;
+        int producerLimit=SupportCampaign&&!(SupportCampaignLongRoad&&supportPlaced)?1:2;
+        if(!saveForSniper&&sunflowers<producerLimit&&enemies.All(z=>Int(z,"gridX")>3)) {
+            var economyLanes=SupportCampaignLongRoad?new[]{1,2,5,4,3}:CampaignLevel==3?new[]{4,2,3,1,5}:opening;
             foreach(int row in economyLanes.OrderBy(Threat).ThenByDescending(Defense))
                 if(!plants.Any(p=>Int(p,"ID")==1&&Int(p,"GridY")==row)&&Buy(1,row,1,2))return true;
         }
-        if(SupportCampaignLevelFour) {
+        if(SupportCampaignWithCherry) {
             if(!plants.Any(p=>Int(p,"ID")==0))
                 foreach(int row in new[]{3,1,5,4,2}) if(Buy(0,row,2,1,3))return true;
-            bool supportPlaced=plants.Any(p=>Int(p,"ID")==SwordSupportId);
             if(!supportPlaced&&Buy(SwordSupportId,supportLane,3,2,4))return true;
             if(!campaignVerifiedSkills.Contains(2)&&!plants.Any(p=>Int(p,"ID")==2))
                 foreach(int row in lanes) if(Buy(2,row,4,3,5,2))return true;

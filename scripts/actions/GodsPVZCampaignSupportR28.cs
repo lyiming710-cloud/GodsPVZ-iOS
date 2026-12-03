@@ -9,8 +9,11 @@ using UnityEngine;
 public static partial class GodsPVZGameplayAuditR28
 {
     static bool SupportCampaign => DesktopPlay &&
-        (CampaignCase=="natural_campaign_support_3"||CampaignCase=="natural_campaign_support_4");
+        (CampaignCase=="natural_campaign_support_3"||CampaignCase=="natural_campaign_support_4"||
+            CampaignCase=="natural_campaign_support_5");
     static bool SupportCampaignLevelFour => SupportCampaign&&CampaignLevel==4;
+    static bool SupportCampaignLongRoad => SupportCampaign&&CampaignLevel==5;
+    static bool SupportCampaignWithCherry => SupportCampaign&&(CampaignLevel==4||CampaignLevel==5);
 
     static void RestoreSupportReplayReward(object save)
     {
@@ -91,7 +94,7 @@ public static partial class GodsPVZGameplayAuditR28
         var table=(IDictionary)TypeNamed("SkillManager").GetField("dictionary_Function",BF).GetValue(null);
         if(ReferenceEquals(table,campaignSkillFunctions))return;
         campaignSkillFunctions=table;
-        var ids=SupportCampaignLevelFour?new[]{1,4,7,13}:new[]{1,4,13};
+        var ids=SupportCampaignWithCherry?new[]{1,4,7,13}:new[]{1,4,13};
         foreach(int id in ids) {
             var original=(Delegate)table[id];
             var callbackType=original.GetType();
@@ -238,6 +241,19 @@ public static partial class GodsPVZGameplayAuditR28
         }
     }
 
+    static void ObserveLongRoadStart(MonoBehaviour board)
+    {
+        var roadblocks=All("Device").Where(d=>Int(d,"ID")==4&&Int(d,"gridX")==3).ToArray();
+        bool authoredRows=new[]{1,2}.All(row=>roadblocks.Any(d=>Int(d,"gridY")==row&&F(d,"camp")=="plant"));
+        CheckNow("long_road_original_plant_roadblocks",authoredRows&&roadblocks.Length==2,
+            String.Join(", ",roadblocks.Select(d=>"("+Int(d,"gridX")+","+Int(d,"gridY")+") health="+
+                F(d,"healthPoint")+" armor="+F(d,"defensePoint")+" camp="+F(d,"camp"))));
+        var manager=Read(board,"enemyManager");
+        CheckNow("long_road_original_wave_plan",Int(manager,"flagsNum")==2&&Int(manager,"wavesNum")==20,
+            "flags="+F(manager,"flagsNum")+" waves="+F(manager,"wavesNum"));
+        Screenshot("long-road-start");
+    }
+
     static void CheckSupportReplayOutcome()
     {
         CheckNow("support_replay_won",report.whole_level_completed&&report.settlement_observed&&
@@ -247,7 +263,7 @@ public static partial class GodsPVZGameplayAuditR28
         foreach(int id in AuditedOwnPlantIds)
             CheckNow("own_skill_effect_observed_"+id,campaignVerifiedSkills.Contains(id),
                 "plant="+id+" cast and original callback effect observed");
-        if(SupportCampaignLevelFour)
+        if(SupportCampaignWithCherry)
             CheckNow("cherry_blaster_skill_emitted_both_directions",campaignVerifiedSkills.Contains(2),
                 "original skill callback emitted a new left and right projectile owned by the live Cherry Blaster");
     }
