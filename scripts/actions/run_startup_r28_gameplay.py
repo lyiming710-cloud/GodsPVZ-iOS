@@ -28,7 +28,7 @@ def main():
         '9081408a2226a79e23991355108540a0260a3966a500cecf4524f3cba9dfb364')
     assert hashlib.sha256(plugin.read_bytes()).hexdigest() == expected
     env = dict(os.environ, GODSPVZ_GAMEPLAY_OUTPUT=str(output))
-    if env.get('GODSPVZ_MENU_CASES') == 'natural_campaign_support_5':
+    if env.get('GODSPVZ_MENU_CASES') in ('natural_campaign_support_5', 'natural_campaign_support_7'):
         wall_limit = 2050
     else:
         wall_limit = 1200 if env.get('GODSPVZ_GAMEPLAY_ROUTE') in ('desktop_play', 'desktop_menu') else 500

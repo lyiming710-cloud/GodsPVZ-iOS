@@ -10,7 +10,8 @@ public static partial class GodsPVZGameplayAuditR28
 {
     static bool SupportCampaign => DesktopPlay &&
         (CampaignCase=="natural_campaign_support_3"||CampaignCase=="natural_campaign_support_4"||
-            CampaignCase=="natural_campaign_support_5"||CampaignCase=="natural_campaign_support_6"||QuickWinGridProbe);
+            CampaignCase=="natural_campaign_support_5"||CampaignCase=="natural_campaign_support_6"||
+            CampaignCase=="natural_campaign_support_7"||QuickWinGridProbe);
     static bool QuickWinGridProbe => DesktopPlay&&CampaignCase=="natural_campaign_support_6_grid";
     static bool SupportCampaignQuickWin => SupportCampaign&&CampaignLevel==6;
     static bool SupportCampaignLevelFour => SupportCampaign&&CampaignLevel==4;
@@ -376,6 +377,12 @@ public static partial class GodsPVZGameplayAuditR28
         if(SupportCampaignWithCherry)
             CheckNow("cherry_blaster_skill_emitted_both_directions",campaignVerifiedSkills.Contains(2),
                 "original skill callback emitted a new left and right projectile owned by the live Cherry Blaster");
+        if(CampaignCase=="natural_campaign_support_7") {
+            CheckNow("support_7_earned_progress_persisted",
+                report.save_level_before==8&&report.save_level_after==9&&report.disk_save_level==9,
+                "original checkpoint="+report.save_level_before+" live progress="+report.save_level_after+
+                " disk progress="+report.disk_save_level);
+        }
         if(SupportCampaignQuickWin) {
             CheckNow("quick_win_forbidden_cells_reject_planting",quickWinPlantingRule,
                 "live plant in hand: all 12 forbidden cells denied; a legal cell allowed");
