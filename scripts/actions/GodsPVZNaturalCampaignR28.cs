@@ -165,9 +165,14 @@ public static partial class GodsPVZGameplayAuditR28
         return null;
     }
 
-    // The last wave's unarmored runner escaped both replays on this lane.
-    static bool IsSupportReplayLaneThreat(MonoBehaviour zombie) => SupportCampaign&&CampaignLevel==3&&
-        Int(zombie,"wave")==9&&Int(zombie,"gridY")==1&&Int(zombie,"ID")==1;
+    // These runners ended the recorded replays despite the other lanes holding.
+    static bool IsSupportReplayLaneThreat(MonoBehaviour zombie)
+    {
+        if(!SupportCampaign||Int(zombie,"ID")!=1)return false;
+        int row=Int(zombie,"gridY");
+        if(CampaignLevel==3)return Int(zombie,"wave")==9&&row==1;
+        return (row==1||row==3)&&Int(zombie,"gridX")<=8;
+    }
 
     static Component campaignSkillPressed, observedAimOwner;
     static int observedAimOwnerInstance;
@@ -492,7 +497,7 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
-        int supportLane=CampaignLevel==4?4:1;
+        const int supportLane=1;
         if(SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)&&
             Buy(SwordSupportId,supportLane,3,2,4))return true;
         if(sniperOnly) {
@@ -521,7 +526,7 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(SupportCampaignLevelFour) {
             if(!plants.Any(p=>Int(p,"ID")==0))
-                foreach(int row in new[]{5,4,3,2,1}) if(Buy(0,row,2,1,3))return true;
+                foreach(int row in new[]{3,1,5,4,2}) if(Buy(0,row,2,1,3))return true;
             bool supportPlaced=plants.Any(p=>Int(p,"ID")==SwordSupportId);
             if(!supportPlaced&&Buy(SwordSupportId,supportLane,3,2,4))return true;
             if(!campaignVerifiedSkills.Contains(2)&&!plants.Any(p=>Int(p,"ID")==2))
