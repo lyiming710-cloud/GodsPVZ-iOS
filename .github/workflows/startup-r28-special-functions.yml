@@ -480,11 +480,15 @@ jobs:
         GODSPVZ_GAMEPLAY_ROUTE: ${{ inputs.desktop_menu && 'desktop_menu' || inputs.desktop_play && 'desktop_play' || 'desktop_ui' }}
         GODSPVZ_POSTPLAY_ROUTE: ${{ inputs.desktop_followup && 'desktop_followup' || 'desktop_reload_save' }}
         GODSPVZ_MENU_CASES: ${{ inputs.cases }}
+        GODSPVZ_RECORD_SNIPER: ${{ inputs.cases == 'natural_campaign_earned_rescue' && '1' || '0' }}
         LIBGL_ALWAYS_SOFTWARE: '1'
       run: |
         set -euo pipefail
         sudo apt-get update -qq
         sudo apt-get install -y --no-install-recommends xdotool openbox imagemagick dbus-x11
+        if [ "$GODSPVZ_RECORD_SNIPER" = 1 ] && ! command -v ffmpeg >/dev/null; then
+          sudo apt-get install -y --no-install-recommends ffmpeg
+        fi
         OUT="$RUNNER_TEMP/stage9-startup-r2"
         UNITY="$(cat "$OUT/unity-path.txt")"
         PROJECT="$(cat "$OUT/project-path.txt")"
@@ -644,7 +648,9 @@ jobs:
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/NATURAL-CAMPAIGN-SAVE.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/SUPPORTED-CAMPAIGN-SAVE.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/EARNED-UPGRADES-SAVE.json
-          ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/EARNED-UPGRADES-PARTIAL-*.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/R1-SNIPER.mp4
+          ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/RECORDING-CLOCK.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/RECORDING-ENCODER.log
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/screens/
           ${{ runner.temp }}/stage9-startup-r2/desktop-reload/GAMEPLAY-RESULT.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-reload/HOST-RESULT.json

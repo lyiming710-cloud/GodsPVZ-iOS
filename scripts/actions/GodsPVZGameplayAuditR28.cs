@@ -94,7 +94,7 @@ public static partial class GodsPVZGameplayAuditR28
     static void Log(string message,string stack,LogType type) {
         if(report!=null&&SupportCampaignRain&&type==LogType.Log&&message=="技能触发")
             ObserveRainSniperTrigger(stack);
-        if(SniperProbe&&type==LogType.Log) {
+        if(SniperTelemetry&&type==LogType.Log) {
             if(message=="技能触发")ObserveSniperTrigger(stack);
             if(message=="260118"||message=="260119")ObserveSniperDispatch(message=="260119",stack);
         }
@@ -143,7 +143,7 @@ public static partial class GodsPVZGameplayAuditR28
             pendingObservation.button_seen=true;
             if(pressedFrame<0) {
                 pressedFrame=Time.frameCount;
-                if(SniperProbe)ObserveSniperPress();
+                if(SniperTelemetry)ObserveSniperPress();
                 if(RainSniperShortProbe&&rainEmptySent&&pending.sequence==rainEmptySequence)
                     rainEmptyAtPress=(Call(Find("MouseManager"),"GetZombieUnderMouse",0) as Component)==null;
                 if(SupportCampaignRain&&aimedPlant!=null&&Int(aimedPlant,"ID")==0&&
@@ -383,6 +383,7 @@ public static partial class GodsPVZGameplayAuditR28
         throw new InvalidOperationException("No visible empty legal grass cell found; map unchanged");
     }
     static void Finish(bool complete,string status) {
+        if(RescueSniperRecording)FlushSniperSample(force:true);
         GodsPVZAttackTraceR28.Finish();report.collection_complete=complete;report.status=status;report.game_dll_changed=Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected;
         var b=Find("Board");report.whole_level_completed|=b!=null&&Bool(b,"isWon");
         if(!DesktopUi)report.limits.Add("Existing Adventure 19 entry bypasses menu/save unlock. Normal unlock navigation is not accepted by this test.");
@@ -443,7 +444,7 @@ public static partial class GodsPVZGameplayAuditR28
     }
     public static void Prepare() {if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Wrong precompiled gameplay candidate");Debug.Log("GAMEPLAY_EDITOR_HELPER_PRECOMPILED_NO_GAME_EXECUTION");}
     [InitializeOnLoadMethod] static void Resume() {if(SessionState.GetBool("GodsPVZ.R28Gameplay.PendingProfilerReload",false)){EditorApplication.delayCall+=Begin;return;}if(SessionState.GetBool(Active,false)){report=JsonUtility.FromJson<Report>(File.ReadAllText(Output));Attach();}}
-    static void Attach() {if(SniperProbe)Application.SetStackTraceLogType(LogType.Log,StackTraceLogType.ScriptOnly);EditorApplication.update-=Tick;EditorApplication.update+=Tick;Application.logMessageReceived-=Log;Application.logMessageReceived+=Log;}
+    static void Attach() {if(SniperTelemetry)Application.SetStackTraceLogType(LogType.Log,StackTraceLogType.ScriptOnly);EditorApplication.update-=Tick;EditorApplication.update+=Tick;Application.logMessageReceived-=Log;Application.logMessageReceived+=Log;}
     static void Click(string method,string owner,string context) {Request(UiPoint(Callback(method,owner)),context);}
     static void RequireObserved(string name,bool pass,string detail) {
         CheckNow(name,pass,detail);
@@ -638,6 +639,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(CampaignCombat)ObserveCampaignShots(skillOwner);
         if(FinishRainShortIfReady())return true;
         if(SniperProbe&&CollectSniperProbe())return true;
+        if(RescueSniperRecording)FlushSniperSample();
         if(aimedPlant!=null&&!Live(skillOwner)) {
             int remaining=Int(Read(aimedPlant,"skill"),"chargedLayer");
             if(remaining<layersBeforeShot) {
@@ -694,7 +696,10 @@ public static partial class GodsPVZGameplayAuditR28
                 aimPoint=Input.mousePosition;
                 if(rainSniper)Event("RAIN_SNIPER_POINTER_CONFIRMED",Instance(skillOwner),Instance(underReticle),
                     Instance(target),"input="+(report.last_input_sequence+1)+" mouse="+aimPoint);
-                if(SniperProbe)StartSniperInput(skillOwner,target,underReticle);
+                if(SniperTelemetry) {
+                    if(RescueSniperRecording)FlushSniperSample(force:true);
+                    StartSniperInput(skillOwner,target,underReticle);
+                }
             }
             if(VisualCount("skill-aim")<2) {
                 if(FollowupPlay&&!skillAimMoveRequested) {

@@ -47,7 +47,7 @@ def main():
         result = subprocess.run(['xdotool', *map(str, parameters)],
                                 env=env, capture_output=True, text=True,
                                 timeout=15)
-        logs.append(dict(command=['xdotool', *map(str, parameters)],
+        logs.append(dict(unix_seconds=time.time(), command=['xdotool', *map(str, parameters)],
                          exit_code=result.returncode, stdout=result.stdout,
                          stderr=result.stderr,
                          duration_seconds=round(time.monotonic() - before, 4)))
@@ -62,6 +62,8 @@ def main():
     start = time.monotonic()
     last_desktop = -100.0
     manager = None
+    recorder = None
+    recording_clock = None
     x_button = 1
     try:
         # Provide actual desktop services for the non-batch Editor. The earlier
@@ -70,6 +72,17 @@ def main():
         manager = subprocess.Popen(['openbox', '--sm-disable'], env=env,
                                    stdout=manager_log, stderr=subprocess.STDOUT)
         time.sleep(.8)
+        if env.get('GODSPVZ_RECORD_SNIPER') == '1':
+            # Record only the isolated runner's virtual display.
+            recording_clock = dict(start_unix_seconds=time.time(), fps=15)
+            with (output / 'RECORDING-ENCODER.log').open('wb') as encoder_log:
+                recorder = subprocess.Popen([
+                    'ffmpeg', '-hide_banner', '-loglevel', 'warning', '-nostdin',
+                    '-f', 'x11grab', '-framerate', '15', '-video_size', '1600x1000',
+                    '-draw_mouse', '1', '-i', env['DISPLAY'], '-an', '-c:v', 'libx264',
+                    '-preset', 'ultrafast', '-threads', '2', '-crf', '24', '-pix_fmt',
+                    'yuv420p', '-movflags', '+faststart', str(output / 'R1-SNIPER.mp4')
+                ], env=env, stdout=encoder_log, stderr=subprocess.STDOUT)
         with (output / 'gameplay-process.stdout.log').open('wb') as stdout, \
              (output / 'gameplay-process.stderr.log').open('wb') as stderr:
             process = subprocess.Popen(command, env=env, stdout=stdout, stderr=stderr,
@@ -166,6 +179,24 @@ def main():
             xdo('mouseup', x_button)
         except Exception as release_error:
             logs.append(dict(cleanup_error=repr(release_error)))
+        if recorder is not None:
+            import signal
+            if recorder.poll() is None:
+                recorder.send_signal(signal.SIGINT)
+            try:
+                recorder.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                recorder.kill()
+                recorder.wait(timeout=5)
+            video = output / 'R1-SNIPER.mp4'
+            probe = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                '-show_entries', 'stream=codec_name,width,height,avg_frame_rate,duration',
+                '-of', 'json', str(video)], capture_output=True, text=True)
+            recording_clock.update(encoder_exit=recorder.returncode,
+                bytes=video.stat().st_size if video.is_file() else 0,
+                media=json.loads(probe.stdout) if probe.returncode == 0 else None,
+                probe_error=probe.stderr.strip())
+            atomic_json(output / 'RECORDING-CLOCK.json', recording_clock)
         if manager is not None:
             manager.terminate()
             manager.wait(timeout=10)

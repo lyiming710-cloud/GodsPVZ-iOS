@@ -11,6 +11,8 @@ public static partial class GodsPVZGameplayAuditR28
         (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2"||CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign||EarnedRescue);
     static bool EarnedRescue => DesktopPlay&&CampaignCase=="natural_campaign_earned_rescue";
     static bool EarnedRescueResume => EarnedRescue && Int(SavedPlant(CurrentSave(),0),"level")==18 && Int(SavedPlant(CurrentSave(),4),"level")==10 && Int(SavedPlant(CurrentSave(),2),"level")==8;
+    static bool RescueSniperRecording => EarnedRescue&&Environment.GetEnvironmentVariable("GODSPVZ_RECORD_SNIPER")=="1";
+    static bool SniperTelemetry => SniperProbe||RescueSniperRecording;
     static bool SniperProbe => DesktopPlay && CampaignCase=="natural_campaign_sniper_probe";
     static string CampaignCase => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES");
     static int CampaignLevel => int.Parse(Environment.GetEnvironmentVariable("GODSPVZ_CAMPAIGN_LEVEL"));
@@ -604,8 +606,20 @@ public static partial class GodsPVZGameplayAuditR28
 
     static bool CollectSniperProbe()
     {
+        FlushSniperSample();
+        if(sniperSample!=null)return true;
+        var pressed=sniperSamples.Where(s=>s.press_frame>=0&&s.press_coordinate_match);
+        bool coverage=sniperEmptyObserved&&pressed.Count(s=>s.aim=="immediate")>=4&&pressed.Count(s=>s.aim=="settled")>=4;
+        if(!coverage&&report.observed_game_seconds<180f&&(sniperFirstAttempt<0||Time.time-sniperFirstAttempt<135f))
+            return false;
+        Finish(coverage,coverage?"SNIPER_INPUT_DIAGNOSTIC_COMPLETE":"SNIPER_INPUT_DIAGNOSTIC_INCOMPLETE");
+        return true;
+    }
+
+    static void FlushSniperSample(bool force=false)
+    {
         if(sniperSample!=null) {
-            if(Time.time<sniperObserveUntil)return true;
+            if(!force&&Time.time<sniperObserveUntil)return;
             sniperSample.health_after=CombatHealth(sniperTarget);
             sniperSample.hand_after_click=Int(Find("MouseManager"),"handItemType");
             sniperSample.observed_uses_delta=Int(sniperSource,"numOfSkillBeenUsed")-sniperUses;
@@ -616,12 +630,6 @@ public static partial class GodsPVZGameplayAuditR28
                 sniperSample.press_coordinate_match&&sniperSample.dispatch_count==1&&!sniperSample.dispatch_found_target;
             sniperSample=null;
         }
-        var pressed=sniperSamples.Where(s=>s.press_frame>=0&&s.press_coordinate_match);
-        bool coverage=sniperEmptyObserved&&pressed.Count(s=>s.aim=="immediate")>=4&&pressed.Count(s=>s.aim=="settled")>=4;
-        if(!coverage&&report.observed_game_seconds<180f&&(sniperFirstAttempt<0||Time.time-sniperFirstAttempt<135f))
-            return false;
-        Finish(coverage,coverage?"SNIPER_INPUT_DIAGNOSTIC_COMPLETE":"SNIPER_INPUT_DIAGNOSTIC_INCOMPLETE");
-        return true;
     }
 
     static void TrackCampaignShot(Component plant,Component target)
