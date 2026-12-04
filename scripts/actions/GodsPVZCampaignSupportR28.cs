@@ -11,7 +11,7 @@ public static partial class GodsPVZGameplayAuditR28
     static bool SupportCampaign => DesktopPlay &&
         (CampaignCase=="natural_campaign_support_3"||CampaignCase=="natural_campaign_support_4"||
             CampaignCase=="natural_campaign_support_5"||CampaignCase=="natural_campaign_support_6"||
-            CampaignCase=="natural_campaign_support_7"||QuickWinGridProbe);
+            CampaignCase=="natural_campaign_support_7"||RainSniperShortProbe||QuickWinGridProbe);
     static bool QuickWinGridProbe => DesktopPlay&&CampaignCase=="natural_campaign_support_6_grid";
     static bool SupportCampaignQuickWin => SupportCampaign&&CampaignLevel==6;
     static bool SupportCampaignLevelFour => SupportCampaign&&CampaignLevel==4;

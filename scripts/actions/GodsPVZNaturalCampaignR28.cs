@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -105,7 +105,83 @@ public static partial class GodsPVZGameplayAuditR28
     static bool SupportCampaignRain => SupportCampaign&&CampaignLevel==7;
     static MonoBehaviour rainLockedSniperTarget;
     static Component rainLockedSniperOwner;
-    static float rainCameraWaitSince=-1f;
+    static bool RainSniperShortProbe => DesktopPlay&&CampaignCase=="natural_campaign_support_7_sniper_short";
+    static float rainCameraWaitSince=-1f, rainLastSize;
+    static Vector3 rainLastCameraPos;
+    static int rainLastCameraFrame=-1, rainStableTransitions, rainConfirmedHits;
+    static bool rainCameraDecisionLogged, rainEmptyMoved, rainEmptySent, rainEmptyPass, rainEmptyAtPress;
+    static int rainEmptySequence;
+    static Component rainEmptyPlant;
+    static int rainEmptyUses, rainEmptyCharges;
+
+    // Compare rendered camera samples, not a guess at the map's final pan/zoom.
+    static bool RainCameraReady(Component owner)
+    {
+        var cam=Camera.main;
+        if(cam==null)return false;
+        var pos=cam.transform.position;
+        float size=cam.orthographicSize;
+        if(rainCameraWaitSince<0f)rainCameraWaitSince=Time.unscaledTime;
+        if(rainLastCameraFrame!=Time.frameCount) {
+            if(rainLastCameraFrame>=0&&(pos-rainLastCameraPos).sqrMagnitude<=.25f&&
+                Mathf.Abs(size-rainLastSize)<=.5f)rainStableTransitions++;
+            else rainStableTransitions=0;
+            rainLastCameraFrame=Time.frameCount;
+            rainLastCameraPos=pos;
+            rainLastSize=size;
+        }
+        bool stable=rainStableTransitions>=2;
+        if(!stable&&Time.unscaledTime-rainCameraWaitSince<2f)return false;
+        if(!rainCameraDecisionLogged) {
+            rainCameraDecisionLogged=true;
+            Event(stable?"RAIN_SNIPER_CAMERA_STABLE":"RAIN_SNIPER_CAMERA_BOUNDED_FALLBACK",
+                Instance(owner),0,0,"samples="+rainStableTransitions+" pan="+pos+" size="+size);
+        }
+        // On timeout, proceed only to the existing exact reticle-target comparison.
+        return true;
+    }
+
+    static bool TryRainEmptyControl(Component mouse,Component source)
+    {
+        if(!RainSniperShortProbe||rainEmptySent)return false;
+        if(!rainEmptyMoved) {
+            Request(new Vector2(Screen.width*.68f,Screen.height*.50f),"move sniper reticle to empty lawn for the short probe",click:false);
+            rainEmptyMoved=true;
+            return true;
+        }
+        if((Call(mouse,"GetZombieUnderMouse",0) as Component)!=null)return false;
+        rainEmptyPlant=source;
+        rainEmptyUses=Int(source,"numOfSkillBeenUsed");
+        rainEmptyCharges=Int(Read(source,"skill"),"chargedLayer");
+        rainEmptySequence=report.last_input_sequence+1;
+        rainEmptySent=true;
+        Request(Input.mousePosition,"click empty lawn with sniper reticle for control",keepCursor:true);
+        return true;
+    }
+
+    static bool FinishRainShortIfReady()
+    {
+        if(!RainSniperShortProbe)return false;
+        if(rainEmptyPlant!=null) {
+            var observed=report.input_observations.LastOrDefault(x=>x.sequence==rainEmptySequence);
+            if(observed!=null) {
+                int uses=Int(rainEmptyPlant,"numOfSkillBeenUsed")-rainEmptyUses;
+                int charges=Int(Read(rainEmptyPlant,"skill"),"chargedLayer")-rainEmptyCharges;
+                rainEmptyPass=observed.button_seen&&observed.coordinate_match&&rainEmptyAtPress&&uses==0&&charges==0;
+                Event("RAIN_SNIPER_EMPTY_CONTROL",Instance(rainEmptyPlant),0,0,"input="+rainEmptySequence+
+                    " button="+observed.button_seen+" coordinate="+observed.coordinate_match+" uses_delta="+uses+
+                    " empty_at_press="+rainEmptyAtPress+" charge_delta="+charges+" pass="+rainEmptyPass);
+                rainEmptyPlant=null;
+            }
+        }
+        bool coverage=rainEmptyPass&&rainConfirmedHits>=3;
+        if(!coverage&&report.observed_game_seconds<90f)return false;
+        CheckNow("rain_short_empty_click_charge_unchanged",rainEmptyPass,"empty control="+rainEmptyPass);
+        CheckNow("rain_short_three_target_hits",rainConfirmedHits>=3,"confirmed hits="+rainConfirmedHits);
+        Screenshot("rain-sniper-short-result");
+        Finish(coverage,coverage?"RAIN_SNIPER_SHORT_OBSERVED":"RAIN_SNIPER_SHORT_INCOMPLETE");
+        return true;
+    }
 
     static bool RainSniperAim(Component owner,MonoBehaviour target,int correction,out Vector2 point)
     {
@@ -246,6 +322,8 @@ public static partial class GodsPVZGameplayAuditR28
         public float EndAt;
         public bool RainSniper, UseLogged, TriggerLogged;
         public string Before;
+        public float HealthBefore, ArmorBefore;
+        public int Chosen;
     }
 
     static string CombatHealth(Component enemy) => enemy==null?"absent":
@@ -261,6 +339,9 @@ public static partial class GodsPVZGameplayAuditR28
             rainLockedSniperOwner=owner;
             rainLockedSniperTarget=null;
             rainCameraWaitSince=-1f;
+            rainLastCameraFrame=-1;
+            rainStableTransitions=0;
+            rainCameraDecisionLogged=false;
         }
         observedAimOwner=Live(owner)?owner:null;
         observedAimOwnerInstance=Instance(observedAimOwner);
@@ -285,6 +366,7 @@ public static partial class GodsPVZGameplayAuditR28
                 Int(shot.Plant,"numOfSkillBeenUsed")>shot.Uses) {
                 shot.UseLogged=true;
                 int chosen=Instance(Read(shot.Plant,"targetZombie"));
+                if(chosen!=0)shot.Chosen=chosen;
                 Event("RAIN_SNIPER_USE_OBSERVED",shot.PlantInstance,chosen,shot.TargetInstance,
                     "input="+shot.Sequence+" intended="+shot.TargetInstance+" selected="+chosen);
             }
@@ -296,6 +378,13 @@ public static partial class GodsPVZGameplayAuditR28
                 "input="+shot.Sequence+" plant="+F(shot.Plant,"ID")+" spent="+spent+
                 " target before ["+shot.Before+"] after ["+CombatHealth(shot.Target)+"]"+
                 " impact="+F(shot.Plant,"targetPosition"));
+            if(RainSniperShortProbe&&shot.RainSniper&&shot.UseLogged&&shot.Chosen==shot.TargetInstance&&
+                Live(shot.Target)&&(Convert.ToSingle(Read(shot.Target,"healthPoint"))<shot.HealthBefore||
+                   Convert.ToSingle(Read(shot.Target,"armor1Point"))+Convert.ToSingle(Read(shot.Target,"armor2Point"))<shot.ArmorBefore)) {
+                rainConfirmedHits++;
+                Event("RAIN_SNIPER_CONFIRMED_HIT",shot.PlantInstance,shot.Chosen,shot.TargetInstance,
+                    "input="+shot.Sequence+" total="+rainConfirmedHits+" target_removed="+!Live(shot.Target));
+            }
             campaignShots.RemoveAt(i);
         }
         if(!Live(owner)) {
@@ -354,6 +443,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(shot==null||shot.TriggerLogged||!Live(shot.Plant))return;
         shot.TriggerLogged=true;
         int chosen=Instance(Read(shot.Plant,"targetZombie"));
+        if(chosen!=0)shot.Chosen=chosen;
         Event("RAIN_SNIPER_GAME_TRIGGER",shot.PlantInstance,chosen,shot.TargetInstance,
             "input="+shot.Sequence+" intended="+shot.TargetInstance+" selected="+chosen);
     }
@@ -483,6 +573,8 @@ public static partial class GodsPVZGameplayAuditR28
         campaignShots.Add(new CampaignShot {
             Plant=plant,Target=target,PlantInstance=Instance(plant),TargetInstance=Instance(target),
             RainSniper=SupportCampaignRain&&Int(plant,"ID")==0,
+            HealthBefore=Convert.ToSingle(Read(target,"healthPoint")),
+            ArmorBefore=Convert.ToSingle(Read(target,"armor1Point"))+Convert.ToSingle(Read(target,"armor2Point")),
             Sequence=report.last_input_sequence+1,Charges=Int(Read(plant,"skill"),"chargedLayer"),
             Uses=Int(plant,"numOfSkillBeenUsed"),EndAt=Time.time+(Int(plant,"ID")==4?4.8f:1f),
             Before=CombatHealth(target)
@@ -586,6 +678,7 @@ public static partial class GodsPVZGameplayAuditR28
 
         if(SupportCampaignRain) {
             bool hasSniper=plants.Any(p=>Int(p,"ID")==0);
+            if(RainSniperShortProbe)return !hasSniper&&Buy(0,1,3,4,2);
             bool hasSupport=plants.Any(p=>Int(p,"ID")==SwordSupportId);
             if(!hasSniper&&wave<2)return Buy(0,1,3,4,2);
             if(sniperOnly)return false;

@@ -144,6 +144,8 @@ public static partial class GodsPVZGameplayAuditR28
             if(pressedFrame<0) {
                 pressedFrame=Time.frameCount;
                 if(SniperProbe)ObserveSniperPress();
+                if(RainSniperShortProbe&&rainEmptySent&&pending.sequence==rainEmptySequence)
+                    rainEmptyAtPress=(Call(Find("MouseManager"),"GetZombieUnderMouse",0) as Component)==null;
                 if(SupportCampaignRain&&aimedPlant!=null&&Int(aimedPlant,"ID")==0&&
                     pending.context.StartsWith("aim the charged plant skill",StringComparison.Ordinal)) {
                     var picked=Call(Find("MouseManager"),"GetZombieUnderMouse",0) as MonoBehaviour;
@@ -634,6 +636,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(TryQuickWinGridProbe(board,mouse))return true;
         var skillOwner=Read(mouse,"skillOnHandOwnerPlant")as Component;
         if(CampaignCombat)ObserveCampaignShots(skillOwner);
+        if(FinishRainShortIfReady())return true;
         if(SniperProbe&&CollectSniperProbe())return true;
         if(aimedPlant!=null&&!Live(skillOwner)) {
             int remaining=Int(Read(aimedPlant,"skill"),"chargedLayer");
@@ -648,15 +651,8 @@ public static partial class GodsPVZGameplayAuditR28
         if(skillOwner!=null) {
             if(TrySniperEmptyControl(mouse,skillOwner))return true;
             bool rainSniper=SupportCampaignRain&&Int(skillOwner,"ID")==0;
-            if(rainSniper&&SniperCameraInTransition(board)) {
-                if(rainCameraWaitSince<0f)rainCameraWaitSince=Time.unscaledTime;
-                if(Time.unscaledTime-rainCameraWaitSince<2f)return true;
-                Event("RAIN_SNIPER_CAMERA_TIMEOUT",Instance(skillOwner),0,0,"cancel unstable reticle");
-                rejectedSkillPlant=Instance(skillOwner);
-                rejectedSkillUntil=Time.time+2f;
-                Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel an unstable sniper reticle",mouseButton:1);
-                return true;
-            }
+            if(rainSniper&&!RainCameraReady(skillOwner))return true;
+            if(rainSniper&&TryRainEmptyControl(mouse,skillOwner))return true;
             if(!rainSniper&&(SniperWaitForCamera||(SupportCampaign&&!campaignVerifiedSkills.Contains(0)))&&
                 Int(skillOwner,"ID")==0&&SniperCameraInTransition(board))return true;
             var target=SkillTarget(skillOwner,out var aimPoint);
@@ -785,7 +781,7 @@ public static partial class GodsPVZGameplayAuditR28
         Screenshot("actual-loss");
         Event("ACTUAL_GAME_LOSS_OBSERVED",Instance(board),0,0,"Natural loss on attempt "+report.battle_attempts);
         var retry=Int(Find("Window_Q"),"Q")==3?Callback("Yes","Window_Q"):null;
-        if(!DesktopPlay||report.battle_attempts>=2||retry==null) {
+        if(!DesktopPlay||RainSniperShortProbe||report.battle_attempts>=2||retry==null) {
             if(SupportCampaign)CheckSupportReplayOutcome();
             Finish(false,"ACTUAL_GAME_LOSS_OBSERVED");
             return;
