@@ -366,7 +366,7 @@ public static partial class GodsPVZGameplayAuditR28
                 Int(shot.Plant,"numOfSkillBeenUsed")>shot.Uses) {
                 shot.UseLogged=true;
                 int chosen=Instance(Read(shot.Plant,"targetZombie"));
-                if(chosen!=0)shot.Chosen=chosen;
+                if(chosen!=0&&shot.Chosen==0)shot.Chosen=chosen;
                 Event("RAIN_SNIPER_USE_OBSERVED",shot.PlantInstance,chosen,shot.TargetInstance,
                     "input="+shot.Sequence+" intended="+shot.TargetInstance+" selected="+chosen);
             }
@@ -677,10 +677,13 @@ public static partial class GodsPVZGameplayAuditR28
         }
 
         if(SupportCampaignRain) {
-            bool hasSniper=plants.Any(p=>Int(p,"ID")==0);
+            var snipers=plants.Where(p=>Int(p,"ID")==0).ToArray();
+            bool hasSniper=snipers.Length>0;
             if(RainSniperShortProbe)return !hasSniper&&Buy(0,1,3,4,2);
             bool hasSupport=plants.Any(p=>Int(p,"ID")==SwordSupportId);
-            if(!hasSniper&&wave<2)return Buy(0,1,3,4,2);
+            int openingRow=report.battle_attempts==1?4:1;
+            int oppositeRow=openingRow==4?1:4;
+            if(!hasSniper&&wave<2)return Buy(0,openingRow,3,4,5,2);
             if(sniperOnly)return false;
             // Use the next position at the time the cherry actually explodes.
             var forecasts=enemies.Select(z=>new {
@@ -699,14 +702,17 @@ public static partial class GodsPVZGameplayAuditR28
                 foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col))return true;
             }
             if(urgentOnly)return false;
-            if(!hasSniper&&Buy(0,1,3,4,2))return true;
+            if(!hasSniper&&Buy(0,openingRow,3,4,5,2))return true;
             if(!plants.Any(p=>Int(p,"ID")==1)&&wave<8&&
-                (Buy(1,5,1,2)||Buy(1,1,1,2)))return true;
+                (Buy(1,openingRow==4?1:5,1,2)||Buy(1,openingRow==4?5:1,1,2)))return true;
+            // Both loss-prone flanks need independent passive fire and skill charges.
+            // The support remains central but cannot substitute for a missing lane.
+            if(snipers.Length<2&&Defense(oppositeRow)==0&&Buy(0,oppositeRow,3,4,5,2))return true;
             if(!hasSupport&&(Buy(SwordSupportId,3,3,4)||Buy(SwordSupportId,5,2,3)))return true;
             int sun=Int(Read(board,"sunManager"),"sunPoint");
             // Preserve a 300-sun emergency cherry once the first flag approaches.
             if(sun>=400+(wave>=6?300:0)) {
-                foreach(int row in new[]{4,5,3,1,2}.OrderByDescending(row=>
+                foreach(int row in new[]{1,4,5,3,2}.OrderByDescending(row=>
                     enemies.Count(z=>Int(z,"gridY")==row&&RainHouseEta(z)<=18f)))
                     if(Defense(row)==0&&Buy(0,row,3,4,2))return true;
             }
