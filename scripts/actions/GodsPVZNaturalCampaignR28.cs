@@ -103,6 +103,7 @@ public static partial class GodsPVZGameplayAuditR28
 
     static bool CampaignCombat => NaturalCampaign&&CampaignLevel>1;
     static bool SupportCampaignRain => SupportCampaign&&CampaignLevel==7;
+    static int sleetDuplicateSamples;
     static MonoBehaviour rainLockedSniperTarget;
     static Component rainLockedSniperOwner;
     static bool RainSniperShortProbe => DesktopPlay&&CampaignCase=="natural_campaign_support_7_sniper_short";
@@ -246,6 +247,16 @@ public static partial class GodsPVZGameplayAuditR28
         var enemies=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
             ScreenPoint(z.transform.position,out _)).OrderByDescending(IsSupportReplayLaneThreat)
             .ThenBy(z=>z.transform.position.x).ToArray();
+        if(SupportCampaignSleet) {
+            // Clear the approaching ice shooters before they can repeatedly freeze the field.
+            enemies=enemies.OrderBy(z=>RainHouseEta(z)<=8f?0:Int(z,"ID")==7?1:2)
+                .ThenBy(RainHouseEta).ToArray();
+            if(Int(plant,"ID")==SwordSupportId) {
+                foreach(var z in enemies.Where(z=>RainHouseEta(z)<=12f||Int(z,"ID")==7&&Int(z,"gridX")<=8))
+                    if(ScreenPoint((Vector3)Call(z,"GetPredictedPosition",.7f),out point))return z;
+                return null;
+            }
+        }
         if(SupportCampaignRain) {
             enemies=enemies.OrderBy(RainHouseEta).ToArray();
             if(Int(plant,"ID")==SwordSupportId) {
@@ -635,6 +646,11 @@ public static partial class GodsPVZGameplayAuditR28
         plantsBeforePlacement=OnFieldCount();
         report.planting_attempts++;
         var hand=Read(mouse,"plantPrefabOnHand");
+        if(SupportCampaignSleet&&All("Plant").Any(p=>Bool(p,"isOnField")&&Int(p,"ID")==report.selected_plant_id)) {
+            Event("SLEET_DUPLICATE_PLACEMENT_CANCELLED",0,0,0,"plant="+report.selected_plant_id);
+            Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel duplicate plant in hand",mouseButton:1);
+            return true;
+        }
         if(SupportCampaignQuickWin)ObserveQuickWinPlantingRule(board,hand,campaignPlantColumn,campaignPlantRow);
         if(CampaignTargetCell(board,hand,campaignPlantColumn,campaignPlantRow,out var point)) {
             Request(point,"plant "+report.selected_plant_id+" at column "+campaignPlantColumn+" lane "+campaignPlantRow);
@@ -662,6 +678,7 @@ public static partial class GodsPVZGameplayAuditR28
             Int(c,"sunPrice")<=Int(Read(board,"sunManager"),"sunPoint")).ToArray();
         bool Buy(int id,int row,params int[] columns)
         {
+            if(SupportCampaignSleet&&plants.Any(p=>Int(p,"ID")==id))return false;
             var card=cards.FirstOrDefault(c=>Int(c,"cardPlantType")==id);
             if(card==null||!BankPoint(card,out var click,out _))return false;
             foreach(int x in columns) {
@@ -676,6 +693,33 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
+        if(SupportCampaignSleet) {
+            var approaching=enemies.Where(z=>RainHouseEta(z)<=9f&&RainHouseEta(z)>=2f).ToArray();
+            foreach(var target in approaching.OrderBy(RainHouseEta)) {
+                var pos=(Vector3)Call(target,"GetPredictedPosition",1.5f);
+                var cells=from row in Enumerable.Range(1,5)
+                          from col in Enumerable.Range(1,7)
+                          where CampaignTargetCell(board,null,col,row,out _)
+                          let center=(Vector3)Call(Read(board,"boardConfig"),"GetGridCenterPosition",col,row)
+                          let dist=Vector2.Distance(center,pos)
+                          where dist<=100f
+                          orderby dist
+                          select new {Row=row,Col=col};
+                foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col))return true;
+            }
+            if(!plants.Any(p=>Int(p,"ID")==0)) {
+                // Opening budget buys one sniper. The central lanes receive scripted shooters later.
+                foreach(int row in report.battle_attempts==1?new[]{3,2,4,1,5}:new[]{2,3,4,1,5})
+                    if(Buy(0,row,1,2,3,4))return true;
+            }
+            if(urgentOnly)return false;
+            if(Buy(1,5,1,2)||Buy(1,4,1,2))return true;
+            if(Buy(SwordSupportId,3,2,4,1)||Buy(SwordSupportId,2,1,3,4))return true;
+            int availableSun=Int(Read(board,"sunManager"),"sunPoint");
+            if(availableSun>=600+(wave>=7?300:0))
+                if(Buy(4,2,3,4,1)||Buy(4,4,2,4))return true;
+            return false;
+        }
         if(SupportCampaignRain) {
             var snipers=plants.Where(p=>Int(p,"ID")==0).ToArray();
             bool hasSniper=snipers.Length>0;
