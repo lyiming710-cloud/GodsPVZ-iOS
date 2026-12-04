@@ -105,6 +105,7 @@ public static partial class GodsPVZGameplayAuditR28
     static bool SupportCampaignRain => SupportCampaign&&CampaignLevel==7;
     static MonoBehaviour rainLockedSniperTarget;
     static Component rainLockedSniperOwner;
+    static float rainCameraWaitSince=-1f;
 
     static bool RainSniperAim(Component owner,MonoBehaviour target,int correction,out Vector2 point)
     {
@@ -243,6 +244,7 @@ public static partial class GodsPVZGameplayAuditR28
         public Component Plant, Target;
         public int PlantInstance, TargetInstance, Sequence, Charges, Uses;
         public float EndAt;
+        public bool RainSniper, UseLogged, TriggerLogged;
         public string Before;
     }
 
@@ -258,6 +260,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(SupportCampaignRain&&owner!=rainLockedSniperOwner) {
             rainLockedSniperOwner=owner;
             rainLockedSniperTarget=null;
+            rainCameraWaitSince=-1f;
         }
         observedAimOwner=Live(owner)?owner:null;
         observedAimOwnerInstance=Instance(observedAimOwner);
@@ -278,6 +281,13 @@ public static partial class GodsPVZGameplayAuditR28
         }
         for(int i=campaignShots.Count-1;i>=0;i--) {
             var shot=campaignShots[i];
+            if(shot.RainSniper&&!shot.UseLogged&&Live(shot.Plant)&&
+                Int(shot.Plant,"numOfSkillBeenUsed")>shot.Uses) {
+                shot.UseLogged=true;
+                int chosen=Instance(Read(shot.Plant,"targetZombie"));
+                Event("RAIN_SNIPER_USE_OBSERVED",shot.PlantInstance,chosen,shot.TargetInstance,
+                    "input="+shot.Sequence+" intended="+shot.TargetInstance+" selected="+chosen);
+            }
             if(owner==shot.Plant&&Time.time<shot.EndAt)continue;
             bool spent=shot.Plant!=null&&(Int(Read(shot.Plant,"skill"),"chargedLayer")<shot.Charges||
                 Int(shot.Plant,"numOfSkillBeenUsed")>shot.Uses);
@@ -335,6 +345,18 @@ public static partial class GodsPVZGameplayAuditR28
     static bool SniperWaitForCamera => SniperProbe && sniperSamples.Count(s=>!s.empty_control)%2==1;
 
     static float AimingCameraSize(object board) => Convert.ToSingle(Read(Read(board,"map"),"cameraSize"))*1.1f;
+
+    // The unmodified game already logs activation. Observe it without changing the DLL.
+    static void ObserveRainSniperTrigger(string stack)
+    {
+        if(stack==null||!stack.Contains("MouseDown_PlantSkillCrosshairs"))return;
+        var shot=campaignShots.LastOrDefault(x=>x.RainSniper&&x.Sequence==report.last_input_sequence);
+        if(shot==null||shot.TriggerLogged||!Live(shot.Plant))return;
+        shot.TriggerLogged=true;
+        int chosen=Instance(Read(shot.Plant,"targetZombie"));
+        Event("RAIN_SNIPER_GAME_TRIGGER",shot.PlantInstance,chosen,shot.TargetInstance,
+            "input="+shot.Sequence+" intended="+shot.TargetInstance+" selected="+chosen);
+    }
 
     static bool SniperCameraInTransition(Component board)
     {
@@ -460,6 +482,7 @@ public static partial class GodsPVZGameplayAuditR28
     {
         campaignShots.Add(new CampaignShot {
             Plant=plant,Target=target,PlantInstance=Instance(plant),TargetInstance=Instance(target),
+            RainSniper=SupportCampaignRain&&Int(plant,"ID")==0,
             Sequence=report.last_input_sequence+1,Charges=Int(Read(plant,"skill"),"chargedLayer"),
             Uses=Int(plant,"numOfSkillBeenUsed"),EndAt=Time.time+(Int(plant,"ID")==4?4.8f:1f),
             Before=CombatHealth(target)

@@ -92,6 +92,8 @@ public static partial class GodsPVZGameplayAuditR28
     static string Sha(string path) {using(var h=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(path))).Replace("-","").ToLowerInvariant();}
     static void Save() {Directory.CreateDirectory(Folder);File.WriteAllText(Output,JsonUtility.ToJson(report,true));lastSave=EditorApplication.timeSinceStartup;}
     static void Log(string message,string stack,LogType type) {
+        if(report!=null&&SupportCampaignRain&&type==LogType.Log&&message=="技能触发")
+            ObserveRainSniperTrigger(stack);
         if(SniperProbe&&type==LogType.Log) {
             if(message=="技能触发")ObserveSniperTrigger(stack);
             if(message=="260118"||message=="260119")ObserveSniperDispatch(message=="260119",stack);
@@ -645,10 +647,19 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(skillOwner!=null) {
             if(TrySniperEmptyControl(mouse,skillOwner))return true;
-            if((SniperWaitForCamera||(SupportCampaign&&!campaignVerifiedSkills.Contains(0)))&&
+            bool rainSniper=SupportCampaignRain&&Int(skillOwner,"ID")==0;
+            if(rainSniper&&SniperCameraInTransition(board)) {
+                if(rainCameraWaitSince<0f)rainCameraWaitSince=Time.unscaledTime;
+                if(Time.unscaledTime-rainCameraWaitSince<2f)return true;
+                Event("RAIN_SNIPER_CAMERA_TIMEOUT",Instance(skillOwner),0,0,"cancel unstable reticle");
+                rejectedSkillPlant=Instance(skillOwner);
+                rejectedSkillUntil=Time.time+2f;
+                Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel an unstable sniper reticle",mouseButton:1);
+                return true;
+            }
+            if(!rainSniper&&(SniperWaitForCamera||(SupportCampaign&&!campaignVerifiedSkills.Contains(0)))&&
                 Int(skillOwner,"ID")==0&&SniperCameraInTransition(board))return true;
             var target=SkillTarget(skillOwner,out var aimPoint);
-            bool rainSniper=SupportCampaignRain&&Int(skillOwner,"ID")==0;
             if(rainSniper) {
                 if(Live(rainLockedSniperTarget)&&Bool(rainLockedSniperTarget,"isOnBoard")&&
                     !Bool(rainLockedSniperTarget,"isDying")&&!Bool(rainLockedSniperTarget,"isDied"))
