@@ -142,6 +142,12 @@ public static partial class GodsPVZGameplayAuditR28
             if(pressedFrame<0) {
                 pressedFrame=Time.frameCount;
                 if(SniperProbe)ObserveSniperPress();
+                if(SupportCampaignRain&&aimedPlant!=null&&Int(aimedPlant,"ID")==0&&
+                    pending.context.StartsWith("aim the charged plant skill",StringComparison.Ordinal)) {
+                    var picked=Call(Find("MouseManager"),"GetZombieUnderMouse",0) as MonoBehaviour;
+                    Event("RAIN_SNIPER_BUTTON_DOWN",Instance(aimedPlant),Instance(picked),aimedZombie,
+                        "input="+pending.sequence+" mouse="+mouse+" intended="+aimedZombie+" resolved="+Instance(picked));
+                }
                 if(aimedPlant!=null&&pending.context.StartsWith("aim the charged plant skill",StringComparison.Ordinal)&&VisualCount("skill-release")<2) {
                     VisualFrame("skill-release",aimedZombie,Instance(aimedPlant),aimedZombie,"XTest click observed by Unity at "+mouse);
                     skillCaptureFrame=Time.frameCount+2;
@@ -642,6 +648,14 @@ public static partial class GodsPVZGameplayAuditR28
             if((SniperWaitForCamera||(SupportCampaign&&!campaignVerifiedSkills.Contains(0)))&&
                 Int(skillOwner,"ID")==0&&SniperCameraInTransition(board))return true;
             var target=SkillTarget(skillOwner,out var aimPoint);
+            bool rainSniper=SupportCampaignRain&&Int(skillOwner,"ID")==0;
+            if(rainSniper) {
+                if(Live(rainLockedSniperTarget)&&Bool(rainLockedSniperTarget,"isOnBoard")&&
+                    !Bool(rainLockedSniperTarget,"isDying")&&!Bool(rainLockedSniperTarget,"isDied"))
+                    target=rainLockedSniperTarget;
+                else rainLockedSniperTarget=target;
+                if(target!=null&&!RainSniperAim(skillOwner,target,campaignAimAdjustments,out aimPoint))target=null;
+            }
             if(target==null||(CampaignCombat&&campaignAimClicks>=2)) {
                 if(!CampaignCombat)return false;
                 rejectedSkillPlant=Instance(skillOwner);
@@ -659,6 +673,7 @@ public static partial class GodsPVZGameplayAuditR28
                 var underReticle=Call(mouse,"GetZombieUnderMouse",0) as MonoBehaviour;
                 if(underReticle!=target) {
                     if(campaignAimAdjustments++<2) {
+                        if(rainSniper) RainSniperAim(skillOwner,target,campaignAimAdjustments,out aimPoint);
                         Request(aimPoint,"align the reticle with the intended sniper target",click:false);
                     }else {
                         rejectedSkillPlant=Instance(skillOwner);
@@ -668,6 +683,8 @@ public static partial class GodsPVZGameplayAuditR28
                     return true;
                 }
                 aimPoint=Input.mousePosition;
+                if(rainSniper)Event("RAIN_SNIPER_POINTER_CONFIRMED",Instance(skillOwner),Instance(underReticle),
+                    Instance(target),"input="+(report.last_input_sequence+1)+" mouse="+aimPoint);
                 if(SniperProbe)StartSniperInput(skillOwner,target,underReticle);
             }
             if(VisualCount("skill-aim")<2) {

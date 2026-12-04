@@ -103,6 +103,19 @@ public static partial class GodsPVZGameplayAuditR28
 
     static bool CampaignCombat => NaturalCampaign&&CampaignLevel>1;
     static bool SupportCampaignRain => SupportCampaign&&CampaignLevel==7;
+    static MonoBehaviour rainLockedSniperTarget;
+    static Component rainLockedSniperOwner;
+
+    static bool RainSniperAim(Component owner,MonoBehaviour target,int correction,out Vector2 point)
+    {
+        point=Vector2.zero;
+        if(!Live(target))return false;
+        var aim=(Vector3)Call(target,"GetPredictedPosition",.20f);
+        float w=Convert.ToSingle(Read(target,"fW")), h=Convert.ToSingle(Read(target,"fH"));
+        aim.x+=correction==1?-w*.21f:correction==2?w*.19f:0f;
+        aim.y+=h*(correction==2?.40f:.30f);
+        return ScreenPoint(aim,out point);
+    }
 
     static Vector2 RainPosition(Component zombie) => new Vector2(
         Convert.ToSingle(Read(zombie,"fX")),Convert.ToSingle(Read(zombie,"fY")));
@@ -162,7 +175,7 @@ public static partial class GodsPVZGameplayAuditR28
                 var threats=enemies.Select(z=>new {
                     Zombie=z, Pos=(Vector3)Call(z,"GetPredictedPosition",.7f), Eta=RainHouseEta(z)
                 }).ToArray();
-                var urgent=threats.FirstOrDefault(z=>z.Eta<=5f);
+                var urgent=threats.FirstOrDefault(z=>z.Eta<=9f);
                 if(urgent!=null&&ScreenPoint(urgent.Pos,out point))return urgent.Zombie;
                 // Flag units converge through the middle. Hold the sword for
                 // that group instead of spending it on an isolated pea zombie.
@@ -242,6 +255,10 @@ public static partial class GodsPVZGameplayAuditR28
         if(!ReferenceEquals(observedAimOwner,null)&&!Live(observedAimOwner))
             Event("CAMPAIGN_AIM_OWNER_DESTROYED",observedAimOwnerInstance,0,0,
                 "hand="+F(Find("MouseManager"),"handItemType")+" ownerCleared="+ReferenceEquals(owner,null));
+        if(SupportCampaignRain&&owner!=rainLockedSniperOwner) {
+            rainLockedSniperOwner=owner;
+            rainLockedSniperTarget=null;
+        }
         observedAimOwner=Live(owner)?owner:null;
         observedAimOwnerInstance=Instance(observedAimOwner);
 
@@ -551,9 +568,9 @@ public static partial class GodsPVZGameplayAuditR28
             if(sniperOnly)return false;
             // Use the next position at the time the cherry actually explodes.
             var forecasts=enemies.Select(z=>new {
-                Zombie=z, Eta=RainHouseEta(z), Pos=(Vector3)Call(z,"GetPredictedPosition",1.15f)
+                Zombie=z, Eta=RainHouseEta(z), Pos=(Vector3)Call(z,"GetPredictedPosition",2.2f)
             }).ToArray();
-            var target=forecasts.FirstOrDefault(x=>x.Eta<=5f);
+            var target=forecasts.Where(x=>x.Eta<=8f&&x.Eta>=2f).OrderBy(x=>x.Eta).FirstOrDefault();
             if(target!=null) {
                 var cells=from row in Enumerable.Range(1,5)
                           from col in Enumerable.Range(1,7)
@@ -574,7 +591,7 @@ public static partial class GodsPVZGameplayAuditR28
             // Preserve a 300-sun emergency cherry once the first flag approaches.
             if(sun>=400+(wave>=6?300:0)) {
                 foreach(int row in new[]{4,5,3,1,2}.OrderByDescending(row=>
-                    enemies.Count(z=>Int(z,"gridY")==row&&RainHouseEta(z)<=12f)))
+                    enemies.Count(z=>Int(z,"gridY")==row&&RainHouseEta(z)<=18f)))
                     if(Defense(row)==0&&Buy(0,row,3,4,2))return true;
             }
             if(wave>=12&&sun>=925&&plants.Count(p=>Int(p,"ID")==0)>=2&&!plants.Any(p=>Int(p,"ID")==4))
