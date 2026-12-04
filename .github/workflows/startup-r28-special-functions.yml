@@ -466,11 +466,11 @@ jobs:
 
         '
     - name: Download the naturally earned Adventure checkpoint
-      if: inputs.desktop_play && (inputs.cases == 'natural_campaign_resume_2' || inputs.cases == 'natural_campaign_resume_3' || inputs.cases == 'natural_campaign_sniper_probe' || inputs.cases == 'natural_campaign_support_3' || inputs.cases == 'natural_campaign_support_4' || inputs.cases == 'natural_campaign_support_5' || inputs.cases == 'natural_campaign_support_6' || inputs.cases == 'natural_campaign_support_6_grid' || inputs.cases == 'natural_campaign_support_7' || inputs.cases == 'natural_campaign_support_7_sniper_short' || inputs.cases == 'natural_campaign_support_8')
+      if: inputs.desktop_play && (inputs.cases == 'natural_campaign_resume_2' || inputs.cases == 'natural_campaign_resume_3' || inputs.cases == 'natural_campaign_sniper_probe' || inputs.cases == 'natural_campaign_support_3' || inputs.cases == 'natural_campaign_support_4' || inputs.cases == 'natural_campaign_support_5' || inputs.cases == 'natural_campaign_support_6' || inputs.cases == 'natural_campaign_support_6_grid' || inputs.cases == 'natural_campaign_support_7' || inputs.cases == 'natural_campaign_support_7_sniper_short' || inputs.cases == 'natural_campaign_support_8' || inputs.cases == 'natural_campaign_earned_rescue')
       uses: actions/download-artifact@v4
       with:
         github-token: ${{ github.token }}
-        run-id: ${{ inputs.cases == 'natural_campaign_support_8' && '47270516536' || (inputs.cases == 'natural_campaign_support_7' || inputs.cases == 'natural_campaign_support_7_sniper_short') && '47035744064' || (inputs.cases == 'natural_campaign_support_6' || inputs.cases == 'natural_campaign_support_6_grid') && '47007393944' || inputs.cases == 'natural_campaign_support_5' && '47002608072' || inputs.cases == 'natural_campaign_resume_2' && '46647959210' || '46736854827' }}
+        run-id: ${{ inputs.cases == 'natural_campaign_earned_rescue' && '47344978277' || inputs.cases == 'natural_campaign_support_8' && '47270516536' || (inputs.cases == 'natural_campaign_support_7' || inputs.cases == 'natural_campaign_support_7_sniper_short') && '47035744064' || (inputs.cases == 'natural_campaign_support_6' || inputs.cases == 'natural_campaign_support_6_grid') && '47007393944' || inputs.cases == 'natural_campaign_support_5' && '47002608072' || inputs.cases == 'natural_campaign_resume_2' && '46647959210' || '46736854827' }}
         name: STARTUP-R28-DESKTOP-UI
         path: ${{ runner.temp }}/r28-natural-checkpoint
     - name: Play the requested desktop route in Unity
@@ -491,7 +491,11 @@ jobs:
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
         if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_play ] && [[ "$GODSPVZ_MENU_CASES" = natural_campaign_* ]]; then
           levels="1 2 3 4"
-          if [[ "$GODSPVZ_MENU_CASES" = natural_campaign_support_8 ]]; then
+          if [[ "$GODSPVZ_MENU_CASES" = natural_campaign_earned_rescue ]]; then
+            levels="1"
+            earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-8/SUPPORTED-CAMPAIGN-SAVE.json"
+            printf '%s  %s\n' 07de3b4ff800940741250bc36ab41e778196f27fc242345d8e7895ff04872b8e "$earned" | sha256sum --check
+          elif [[ "$GODSPVZ_MENU_CASES" = natural_campaign_support_8 ]]; then
             levels="8"
             earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-7/SUPPORTED-CAMPAIGN-SAVE.json"
             printf '%s  %s\n' 3c1e0347ab00ce9fcf5dae11b6e5f907239df789efe282a625b698a4c387969e "$earned" | sha256sum --check
@@ -639,6 +643,7 @@ jobs:
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/DEVICE-OBSERVATIONS.jsonl
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/NATURAL-CAMPAIGN-SAVE.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/SUPPORTED-CAMPAIGN-SAVE.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/EARNED-UPGRADES-SAVE.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-campaign-*/screens/
           ${{ runner.temp }}/stage9-startup-r2/desktop-reload/GAMEPLAY-RESULT.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-reload/HOST-RESULT.json

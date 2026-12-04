@@ -8,7 +8,8 @@ public static partial class GodsPVZGameplayAuditR28
 {
     const string CampaignName="R28-Natural-Campaign";
     static bool NaturalCampaign => DesktopPlay &&
-        (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2"||CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign);
+        (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2"||CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign||EarnedRescue);
+    static bool EarnedRescue => DesktopPlay&&CampaignCase=="natural_campaign_earned_rescue";
     static bool SniperProbe => DesktopPlay && CampaignCase=="natural_campaign_sniper_probe";
     static string CampaignCase => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES");
     static int CampaignLevel => int.Parse(Environment.GetEnvironmentVariable("GODSPVZ_CAMPAIGN_LEVEL"));
@@ -47,12 +48,12 @@ public static partial class GodsPVZGameplayAuditR28
         var save=CurrentSave();
         report.player_name=F(save,"playerName");
         report.save_level_before=Int(save,"adventureLevel");
-        int expectedProgress=SupportCampaign?(CampaignLevel>=5?CampaignLevel+1:5):CampaignLevel;
+        int expectedProgress=EarnedRescue?10:SupportCampaign?(CampaignLevel>=5?CampaignLevel+1:5):CampaignLevel;
         RequireObserved(SupportCampaign?"support_replay_profile_loaded":"normal_campaign_progression",
             report.player_name==CampaignName&&report.save_level_before==expectedProgress,
             "player="+report.player_name+" unlocked="+report.save_level_before+" expected="+expectedProgress);
         RestoreSupportReplayReward(save);
-        var config=Path.Combine(Application.streamingAssetsPath,"jsons/BoardData/Config/Adventure",CampaignLevel+".json");
+        var config=Path.Combine(Application.streamingAssetsPath,EarnedRescue?"jsons/BoardData/Config/Rescue":"jsons/BoardData/Config/Adventure",CampaignLevel+".json");
         report.original_config_sha256=Sha(config);
     }
 
@@ -64,7 +65,7 @@ public static partial class GodsPVZGameplayAuditR28
         File.Copy(checkpoint,Path.Combine(Application.persistentDataPath,"PlayerSaves.json"));
     }
 
-    static bool CampaignUpgradeBeforeEntry => CampaignLevel==2||
+    static bool CampaignUpgradeBeforeEntry => EarnedRescue||CampaignLevel==2||
         (CampaignLevel==3&&(CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign))||
         SupportCampaignLevelFour;
 
@@ -93,15 +94,53 @@ public static partial class GodsPVZGameplayAuditR28
         return actions.ToArray();
     }
 
+    static Action[] earnedActions;
+    static Action[] EarnedUpgradeActions() {
+        var steps=new List<Action>{Tap("AlmanacOnclick","MainUIController"),Tap("OpenPlantHome","AlmanacUIController")};
+        void Level(int id,int start,int goal,int cost,int materials,bool skill) {
+            steps.Add(()=>MenuPoint(AlmanacCard(id).gameObject,"open upgrade plant "+id));
+            steps.Add(()=>RequireObserved("earned_original_level_"+id,Int(SavedPlant(CurrentSave(),id),"level")==start,"plant="+id));
+            for(int i=start;i<goal;i++)steps.Add(PathTap("/LvUp/LevelSelector/NextLevel"));
+            steps.Add(()=>{
+                ReadPurchase("targetLevel");
+                RequireObserved("earned_level_price_"+id,menuPurchase.Target==goal&&menuPurchase.Price==cost&&
+                    menuPurchase.Demand.Count==1&&menuPurchase.Demand.TryGetValue(0,out int qty)&&qty==materials,"goal="+goal+" coins="+menuPurchase.Price);
+                Screenshot("earned-level-price-"+id);
+            });
+            steps.Add(Tap("Button_LevelUp","Almanac_PlantDetail"));
+            steps.Add(()=>{CheckPurchase();RequireObserved("earned_level_applied_"+id,Int(SavedPlant(CurrentSave(),id),"level")==goal,"plant="+id+" level="+goal);});
+            if(skill){
+                steps.Add(Tap("Button_TargetSkillUp","Almanac_PlantDetail"));
+                steps.Add(()=>{
+                    ReadPurchase("targetSkillLevel");
+                    RequireObserved("earned_skill_price",menuPurchase.Target==2&&menuPurchase.Price==0&&menuPurchase.Demand.Count==1&&
+                        menuPurchase.Demand.TryGetValue(28,out int qty)&&qty==3,"skill target="+menuPurchase.Target);
+                    Screenshot("earned-skill-price");
+                });
+                steps.Add(Tap("Button_SkillUp","Almanac_PlantDetail"));
+                steps.Add(()=>{CheckPurchase();RequireObserved("earned_skill_applied",Int(SavedPlant(CurrentSave(),id),"skillLevel")==2,"sniper skill level 2");});
+                steps.Add(Tap("CloseSkillUpPage","Almanac_PlantDetail"));
+            }
+            steps.Add(Tap("ClosePlantDetial","AlmanacUIController"));
+        }
+        Level(0,4,18,1458,46,true); Level(4,1,10,610,27,false); Level(2,1,8,449,21,false);
+        steps.Add(()=>{
+            var save=CurrentSave();
+            RequireObserved("earned_remaining_budget",Int(save,"coins")==303&&SupplyQuantity(save,0)==87&&SupplyQuantity(save,28)==0,"coins="+F(save,"coins"));
+            File.Copy(Path.Combine(Application.persistentDataPath,"PlayerSaves.json"),Path.Combine(Folder,"EARNED-UPGRADES-SAVE.json"));
+        });
+        steps.Add(PathTap("/PlantHome/Return"));steps.Add(Tap("ReturnMain","AlmanacUIController"));
+        return steps.ToArray();
+    }
     static bool ApplyEarnedCampaignUpgrades()
     {
-        var actions=CampaignUpgrades();
+        var actions=EarnedRescue?(earnedActions??=EarnedUpgradeActions()):CampaignUpgrades();
         if(campaignUpgradeStep==actions.Length)return true;
         actions[campaignUpgradeStep++]();
         return false;
     }
 
-    static bool CampaignCombat => NaturalCampaign&&CampaignLevel>1;
+    static bool CampaignCombat => NaturalCampaign&&(CampaignLevel>1||EarnedRescue);
     static bool SupportCampaignRain => SupportCampaign&&CampaignLevel==7;
     static int sleetDuplicateSamples;
     static MonoBehaviour rainLockedSniperTarget;
@@ -623,7 +662,7 @@ public static partial class GodsPVZGameplayAuditR28
     static MonoBehaviour NextCampaignSeed()
     {
         // One slot for each plant naturally unlocked by the preceding victories.
-        int[] available=CampaignLevel==1?new[]{0}:CampaignLevel==2?new[]{0,4}:
+        int[] available=EarnedRescue?new[]{0,1,4,2}:CampaignLevel==1?new[]{0}:CampaignLevel==2?new[]{0,4}:
             CampaignLevel==3?new[]{0,1,4}:new[]{0,1,4,2};
         if(report.chosen_plant_ids.Count==available.Length)return null;
         int plant=available[report.chosen_plant_ids.Count];
@@ -646,7 +685,7 @@ public static partial class GodsPVZGameplayAuditR28
         plantsBeforePlacement=OnFieldCount();
         report.planting_attempts++;
         var hand=Read(mouse,"plantPrefabOnHand");
-        if(SupportCampaignSleet&&All("Plant").Any(p=>Bool(p,"isOnField")&&Int(p,"ID")==report.selected_plant_id)) {
+        if((SupportCampaignSleet||EarnedRescue)&&All("Plant").Any(p=>Bool(p,"isOnField")&&Int(p,"ID")==report.selected_plant_id)) {
             Event("SLEET_DUPLICATE_PLACEMENT_CANCELLED",0,0,0,"plant="+report.selected_plant_id);
             Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel duplicate plant in hand",mouseButton:1);
             return true;
@@ -678,7 +717,7 @@ public static partial class GodsPVZGameplayAuditR28
             Int(c,"sunPrice")<=Int(Read(board,"sunManager"),"sunPoint")).ToArray();
         bool Buy(int id,int row,params int[] columns)
         {
-            if(SupportCampaignSleet&&plants.Any(p=>Int(p,"ID")==id))return false;
+            if((SupportCampaignSleet||EarnedRescue)&&plants.Any(p=>Int(p,"ID")==id))return false;
             var card=cards.FirstOrDefault(c=>Int(c,"cardPlantType")==id);
             if(card==null||!BankPoint(card,out var click,out _))return false;
             foreach(int x in columns) {
@@ -693,6 +732,17 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
+        if(EarnedRescue) {
+            // Reserve the first sniper for the gift lane. Finish the map after the gift opens.
+            if(Buy(0,4,7,6,5,4,3,2)||Buy(0,3,6,5,4,3))return true;
+            if(Buy(1,1,1,2)||Buy(1,2,1,2))return true;
+            foreach(int row in lanes) {
+                if(enemies.Any(z=>Int(z,"gridY")==row&&Int(z,"gridX")<=5)&&Buy(2,row,4,5,3,2))return true;
+            }
+            if(Buy(4,3,5,4,6,3)||Buy(4,2,5,4,6,3))return true;
+            if(RescueRewardForEarned(board)&&Buy(3,4,4,5,3))return true;
+            return false;
+        }
         if(SupportCampaignSleet) {
             var approaching=enemies.Where(z=>RainHouseEta(z)<=9f&&RainHouseEta(z)>=2f).ToArray();
             foreach(var target in approaching.OrderBy(RainHouseEta)) {
@@ -828,6 +878,8 @@ public static partial class GodsPVZGameplayAuditR28
         }
         return false;
     }
+
+    static bool RescueRewardForEarned(MonoBehaviour board) => ((Read(Read(board,"reward"),"newPlants") as System.Collections.IList)?.Cast<object>().Any(p=>Int(p,"ID")==3)==true);
 
     static void SaveCampaignCheckpoint()
     {

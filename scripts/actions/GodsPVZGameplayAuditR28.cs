@@ -600,7 +600,7 @@ public static partial class GodsPVZGameplayAuditR28
             report.configured_flags=Int(manager,"flagsNum");
             report.configured_waves=Int(manager,"wavesNum");
         }
-        if(report.level<0&&Int(board,"level")==1) {
+        if(report.level<0&&Int(board,"level")==1&&!EarnedRescue) {
             var enemy=Read(board,"enemyManager");
             RequireObserved("first_adventure_wave_timer_from_original_prefab",
                 System.Object.Equals(Read(enemy,"firstWaveTime"),6f),
@@ -711,7 +711,7 @@ public static partial class GodsPVZGameplayAuditR28
             return true;
         }
         if(CompletePlantHand(mouse)) {
-            if(NaturalCampaign&&CampaignLevel>1)return PlaceCampaignPlant(board,mouse);
+            if(CampaignCombat)return PlaceCampaignPlant(board,mouse);
             plantsBeforePlacement=OnFieldCount();
             report.planting_attempts++;
             Request(PlantingPoint(),"plant the selected card in a legal grass cell");
@@ -737,7 +737,7 @@ public static partial class GodsPVZGameplayAuditR28
             return subject!=null&&RequestWorld(subject.transform.position,"close the battle plant detail");
         }
         previousSkillButtonPoint=null;
-        if(SupportCampaignSleet&&plants.GroupBy(p=>Int(p,"ID")).Any(g=>g.Count()>1))sleetDuplicateSamples++;
+        if((SupportCampaignSleet||EarnedRescue)&&plants.GroupBy(p=>Int(p,"ID")).Any(g=>g.Count()>1))sleetDuplicateSamples++;
         if((SupportCampaignRain||SupportCampaignSleet)&&BuyCampaignPlant(board,plants,urgentOnly:true))return true;
         bool openingWithSupport=SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId);
         if(CampaignCombat&&(CampaignLevel==3||SupportCampaignLongRoad||SupportCampaignQuickWin)&&!openingWithSupport&&!plants.Any(p=>Int(p,"ID")==0)&&
@@ -766,7 +766,7 @@ public static partial class GodsPVZGameplayAuditR28
                 return true;
             }
         }
-        if(NaturalCampaign&&CampaignLevel>1)return BuyCampaignPlant(board,plants);
+        if(CampaignCombat)return BuyCampaignPlant(board,plants);
         if(FollowupPlay||plants.Length==0) {
             var card=CardOnBank(FollowupPlay?new HashSet<int>(report.planted_plant_ids):null);
             if(card==null||!BankPoint(card,out var point,out _))return false;
@@ -896,6 +896,16 @@ public static partial class GodsPVZGameplayAuditR28
                 if(DesktopPlay)next=36;
                 break;
             case 28:action="Click Adventure on MainMenu";Click("AdventureButtonOnClick","MainUIController","open adventure menu");break;
+            case 29 when EarnedRescue:
+                action="Open unlocked Rescue through Adventure menu";
+                Click("RescueButtonOnClick","AdventureScreen","open original Rescue menu");next=42;break;
+            case 42:
+                action="Select the earned first rescue level";
+                var entryRescue=All("LevelItem").Single(c=>Int(c,"level")==CampaignLevel&&c.gameObject.activeInHierarchy);
+                var rescueButton=Read(entryRescue,"button") as Component;
+                RequireObserved("earned_rescue_enabled",Equals(Property(rescueButton,"interactable"),true),"earned profile unlock");
+                Screenshot("unlocked-rescue");
+                Request(UiPoint(rescueButton),"select unlocked Rescue 1");next=2;break;
             case 29:
                 action=SupportCampaign?"Enter the original Adventure "+CampaignLevel+" replay":"Click the normal Adventure entry button";
                 if(SupportCampaign)EnterSupportReplay();
@@ -968,7 +978,14 @@ public static partial class GodsPVZGameplayAuditR28
                 Screenshot("settlement");
                 report.save_level_after=Int(CurrentSave(),"adventureLevel");
                 report.disk_save_level=DiskSaveLevel(report.player_name);
-                if(SupportCampaign) {
+                if(EarnedRescue) {
+                    var saved=CurrentSave();
+                    var passes=(int[])Read(saved,"rescuePassNum");
+                    RequireObserved("earned_rescue_victory_and_plant_saved",report.whole_level_completed&&passes[CampaignLevel]>0&&
+                        RescueHasPlant(saved,3)&&report.disk_save_level==10&&sleetDuplicateSamples==0,
+                        "rescue pass="+passes[CampaignLevel]+" plant unlocked="+RescueHasPlant(saved,3));
+                    SaveCampaignCheckpoint();
+                } else if(SupportCampaign) {
                     CheckSupportReplayOutcome();
                     if(report.whole_level_completed)SaveCampaignCheckpoint();
                 } else {
