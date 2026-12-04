@@ -713,12 +713,14 @@ public static partial class GodsPVZGameplayAuditR28
             return subject!=null&&RequestWorld(subject.transform.position,"close the battle plant detail");
         }
         previousSkillButtonPoint=null;
+        if(SupportCampaignRain&&BuyCampaignPlant(board,plants,urgentOnly:true))return true;
         bool openingWithSupport=SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId);
         if(CampaignCombat&&(CampaignLevel==3||SupportCampaignLongRoad||SupportCampaignQuickWin)&&!openingWithSupport&&!plants.Any(p=>Int(p,"ID")==0)&&
             BuyCampaignPlant(board,plants,sniperOnly:true))return true;
         var charged=CampaignCombat
             ?plants.Where(p=>CampaignSkillAvailable(p)&&CampaignWantsSkill(p))
-                .OrderByDescending(p=>SupportCampaign&&AuditedOwnPlantIds.Contains(Int(p,"ID"))&&!campaignVerifiedSkills.Contains(Int(p,"ID")))
+                .OrderByDescending(p=>SupportCampaignRain?Int(p,"ID")==SwordSupportId:
+                    SupportCampaign&&AuditedOwnPlantIds.Contains(Int(p,"ID"))&&!campaignVerifiedSkills.Contains(Int(p,"ID")))
                 .ThenByDescending(p=>Bool(Read(p,"skill"),"needManualSeek")).FirstOrDefault()
             :plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&Int(Read(p,"skill"),"chargedLayer")>0&&
                 !Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
@@ -729,6 +731,8 @@ public static partial class GodsPVZGameplayAuditR28
                 return true;
             }
         }
+        // Spend on opening defense / support before the normal sun sweep.
+        if(SupportCampaignRain&&BuyCampaignPlant(board,plants))return true;
         var sunManager=Read(board,"sunManager");
         var suns=(IList)Read(sunManager,"suns");
         foreach(var sun in suns.OfType<Component>()) {

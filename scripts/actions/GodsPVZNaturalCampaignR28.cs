@@ -102,6 +102,34 @@ public static partial class GodsPVZGameplayAuditR28
     }
 
     static bool CampaignCombat => NaturalCampaign&&CampaignLevel>1;
+    static bool SupportCampaignRain => SupportCampaign&&CampaignLevel==7;
+
+    static Vector2 RainPosition(Component zombie) => new Vector2(
+        Convert.ToSingle(Read(zombie,"fX")),Convert.ToSingle(Read(zombie,"fY")));
+
+    // Path length to the house, not current lane or horizontal coordinate.
+    // The live forecast estimates speed; a stationary unit gets a conservative
+    // fallback rather than an effectively infinite arrival time.
+    static float RainHouseEta(Component zombie)
+    {
+        Vector2 at=RainPosition(zombie), from=at;
+        float distance=0f, wait=0f;
+        bool endsAtHouse=false;
+        if(Read(zombie,"path") is System.Collections.IList nodes) foreach(var node in nodes) {
+            if(Bool(node,"arrived")||!(Read(node,"position") is Vector3 pos))continue;
+            distance+=Vector2.Distance(from,pos);
+            from=pos;
+            wait+=Math.Max(0f,Convert.ToSingle(Read(node,"waitingTime")));
+            if(Int(node,"gridX")==0||Bool(node,"isEnd")){endsAtHouse=true;break;}
+        }
+        if(!endsAtHouse)distance+=Math.Max(0f,from.x+741f);
+        // use the original path-following forecast (also handles lane changes)
+        Vector3 next=(Vector3)Call(zombie,"GetPredictedPosition",1f);
+        float speed=Vector2.Distance(at,next);
+        float fallback=Int(zombie,"ID")==1?67f:23f;
+        if(speed<5f||speed>fallback*2f)speed=fallback;
+        return distance/speed+Math.Min(10f,wait);
+    }
 
     static bool CampaignSkillAvailable(Component plant)
     {
@@ -128,6 +156,23 @@ public static partial class GodsPVZGameplayAuditR28
         var enemies=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
             ScreenPoint(z.transform.position,out _)).OrderByDescending(IsSupportReplayLaneThreat)
             .ThenBy(z=>z.transform.position.x).ToArray();
+        if(SupportCampaignRain) {
+            enemies=enemies.OrderBy(RainHouseEta).ToArray();
+            if(Int(plant,"ID")==SwordSupportId) {
+                var threats=enemies.Select(z=>new {
+                    Zombie=z, Pos=(Vector3)Call(z,"GetPredictedPosition",.7f), Eta=RainHouseEta(z)
+                }).ToArray();
+                var urgent=threats.FirstOrDefault(z=>z.Eta<=5f);
+                if(urgent!=null&&ScreenPoint(urgent.Pos,out point))return urgent.Zombie;
+                // Flag units converge through the middle. Hold the sword for
+                // that group instead of spending it on an isolated pea zombie.
+                foreach(var z in threats.Where(z=>Int(z.Zombie,"ID")==1&&
+                    Int(z.Zombie,"gridX")<=8).OrderByDescending(z=>threats.Count(other=>
+                        Vector2.Distance(other.Pos,z.Pos)<170f)).ThenBy(z=>z.Eta))
+                    if(ScreenPoint(z.Pos,out point))return z.Zombie;
+                return null;
+            }
+        }
         if(Int(plant,"ID")==4) {
             // The original flight time is 1.05 seconds and its aim is clamped to range 1.
             var range=Call(Read(plant,"attackRangeUIController"),"GetAttackRange",1);
@@ -147,7 +192,7 @@ public static partial class GodsPVZGameplayAuditR28
         bool full=Int(skill,"chargedLayer")>=Int(skill,"maxChargedLayer");
         foreach(var target in enemies) {
             if(Int(plant,"ID")==0&&!full&&Int(target,"gridY")==row&&Int(target,"gridX")>4&&
-                !IsSupportReplayLaneThreat(target))continue;
+                !IsSupportReplayLaneThreat(target)&&(!SupportCampaignRain||RainHouseEta(target)>6f))continue;
             var aim=target.transform.position;
             aim.x=Convert.ToSingle(Read(target,"fX"));
             aim.y=Convert.ToSingle(Read(target,"fY"));
@@ -467,7 +512,7 @@ public static partial class GodsPVZGameplayAuditR28
         return true;
     }
 
-    static bool BuyCampaignPlant(MonoBehaviour board,MonoBehaviour[] plants,bool sniperOnly=false)
+    static bool BuyCampaignPlant(MonoBehaviour board,MonoBehaviour[] plants,bool sniperOnly=false,bool urgentOnly=false)
     {
         var enemyManager=Read(board,"enemyManager");
         int wave=Int(enemyManager,"theWave");
@@ -499,6 +544,43 @@ public static partial class GodsPVZGameplayAuditR28
             return false;
         }
 
+        if(SupportCampaignRain) {
+            bool hasSniper=plants.Any(p=>Int(p,"ID")==0);
+            bool hasSupport=plants.Any(p=>Int(p,"ID")==SwordSupportId);
+            if(!hasSniper&&wave<2)return Buy(0,1,3,4,2);
+            if(sniperOnly)return false;
+            // Use the next position at the time the cherry actually explodes.
+            var forecasts=enemies.Select(z=>new {
+                Zombie=z, Eta=RainHouseEta(z), Pos=(Vector3)Call(z,"GetPredictedPosition",1.15f)
+            }).ToArray();
+            var target=forecasts.FirstOrDefault(x=>x.Eta<=5f);
+            if(target!=null) {
+                var cells=from row in Enumerable.Range(1,5)
+                          from col in Enumerable.Range(1,7)
+                          where CampaignTargetCell(board,null,col,row,out _)
+                          let pos=(Vector3)Call(Read(board,"boardConfig"),"GetGridCenterPosition",col,row)
+                          let dist=Vector2.Distance(pos,target.Pos)
+                          where dist<=100f
+                          orderby dist
+                          select new {Row=row,Col=col};
+                foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col))return true;
+            }
+            if(urgentOnly)return false;
+            if(!hasSniper&&Buy(0,1,3,4,2))return true;
+            if(!plants.Any(p=>Int(p,"ID")==1)&&wave<8&&
+                (Buy(1,5,1,2)||Buy(1,1,1,2)))return true;
+            if(!hasSupport&&(Buy(SwordSupportId,3,3,4)||Buy(SwordSupportId,5,2,3)))return true;
+            int sun=Int(Read(board,"sunManager"),"sunPoint");
+            // Preserve a 300-sun emergency cherry once the first flag approaches.
+            if(sun>=400+(wave>=6?300:0)) {
+                foreach(int row in new[]{4,5,3,1,2}.OrderByDescending(row=>
+                    enemies.Count(z=>Int(z,"gridY")==row&&RainHouseEta(z)<=12f)))
+                    if(Defense(row)==0&&Buy(0,row,3,4,2))return true;
+            }
+            if(wave>=12&&sun>=925&&plants.Count(p=>Int(p,"ID")==0)>=2&&!plants.Any(p=>Int(p,"ID")==4))
+                return Buy(4,4,3,4)||Buy(4,5,2,3);
+            return false;
+        }
         int supportLane=SupportCampaignLongRoad||SupportCampaignQuickWin?4:1;
         if(SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId)&&
             Buy(SwordSupportId,supportLane,3,2,4))return true;
