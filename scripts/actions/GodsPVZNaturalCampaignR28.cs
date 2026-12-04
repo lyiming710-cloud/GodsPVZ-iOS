@@ -122,9 +122,18 @@ public static partial class GodsPVZGameplayAuditR28
         steps.Add(()=>{
             var save=CurrentSave();
             RequireObserved("earned_remaining_budget",Int(save,"coins")==303&&SupplyQuantity(save,0)==87&&SupplyQuantity(save,28)==3,"coins="+F(save,"coins"));
-            File.Copy(Path.Combine(Application.persistentDataPath,"PlayerSaves.json"),Path.Combine(Folder,"EARNED-UPGRADES-SAVE.json"));
+
         });
         steps.Add(PathTap("/PlantHome/Return"));steps.Add(Tap("ReturnMain","AlmanacUIController"));
+        steps.Add(Tap("QuitGame","MainUIController"));
+        steps.Add(()=>{
+            // The native quit button flushes the profile. Unity Editor stays open.
+            var disk=NamedProfile(DiskProfiles(),CampaignName);
+            RequireObserved("earned_upgrade_readback_from_disk",disk!=null&&Int(disk,"coins")==303&&
+                SupplyQuantity(disk,0)==87&&SupplyQuantity(disk,28)==3&&Int(SavedPlant(disk,0),"level")==18&&
+                Int(SavedPlant(disk,4),"level")==10&&Int(SavedPlant(disk,2),"level")==8,"native exit wrote the upgraded profile");
+            File.Copy(MenuSavePath(),Path.Combine(Folder,"EARNED-UPGRADES-SAVE.json"));
+        });
         return steps.ToArray();
     }
     static bool ApplyEarnedCampaignUpgrades()
@@ -728,13 +737,14 @@ public static partial class GodsPVZGameplayAuditR28
         }
 
         if(EarnedRescue) {
-            // Reserve the first sniper for the gift lane. Finish the map after the gift opens.
-            if(Buy(0,4,7,6,5,4,3,2)||Buy(0,3,6,5,4,3))return true;
+            // Open with splash coverage so the first formation cannot overwhelm a forward sniper.
+            if(Buy(4,3,4,3,5,2)||Buy(4,2,4,3,5,2))return true;
+            if(Buy(0,4,2,3,1,4)||Buy(0,3,2,3,1))return true;
             if(Buy(1,1,1,2)||Buy(1,2,1,2))return true;
             foreach(int row in lanes) {
                 if(enemies.Any(z=>Int(z,"gridY")==row&&Int(z,"gridX")<=5)&&Buy(2,row,4,5,3,2))return true;
             }
-            if(Buy(4,3,5,4,6,3)||Buy(4,2,5,4,6,3))return true;
+
             if(RescueRewardForEarned(board)&&Buy(3,4,4,5,3))return true;
             return false;
         }

@@ -749,7 +749,7 @@ public static partial class GodsPVZGameplayAuditR28
                 .ThenByDescending(p=>Bool(Read(p,"skill"),"needManualSeek")).FirstOrDefault()
             :plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&Int(Read(p,"skill"),"chargedLayer")>0&&
                 !Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
-        if(plants.Length>0&&(charged!=null||(!tutorialPlantOpened&&(!NaturalCampaign||CampaignLevel==1)))) {
+        if(plants.Length>0&&(charged!=null||(!tutorialPlantOpened&&(!NaturalCampaign||CampaignLevel==1&&!EarnedRescue)))) {
             var plant=charged??plants[0];
             if(RequestWorld(plant.transform.position,"inspect the planted unit")) {
                 tutorialPlantOpened=true;
@@ -757,7 +757,7 @@ public static partial class GodsPVZGameplayAuditR28
             }
         }
         // Spend on opening defense / support before the normal sun sweep.
-        if((SupportCampaignRain||SupportCampaignSleet)&&BuyCampaignPlant(board,plants))return true;
+        if((SupportCampaignRain||SupportCampaignSleet||EarnedRescue)&&BuyCampaignPlant(board,plants))return true;
         var sunManager=Read(board,"sunManager");
         var suns=(IList)Read(sunManager,"suns");
         foreach(var sun in suns.OfType<Component>()) {
