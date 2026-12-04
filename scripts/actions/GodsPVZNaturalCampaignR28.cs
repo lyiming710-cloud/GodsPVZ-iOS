@@ -10,6 +10,7 @@ public static partial class GodsPVZGameplayAuditR28
     static bool NaturalCampaign => DesktopPlay &&
         (CampaignCase=="natural_campaign_1_4"||CampaignCase=="natural_campaign_resume_2"||CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign||EarnedRescue);
     static bool EarnedRescue => DesktopPlay&&CampaignCase=="natural_campaign_earned_rescue";
+    static bool EarnedRescueResume => EarnedRescue && Int(SavedPlant(CurrentSave(),0),"level")==18 && Int(SavedPlant(CurrentSave(),4),"level")==10 && Int(SavedPlant(CurrentSave(),2),"level")==8;
     static bool SniperProbe => DesktopPlay && CampaignCase=="natural_campaign_sniper_probe";
     static string CampaignCase => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES");
     static int CampaignLevel => int.Parse(Environment.GetEnvironmentVariable("GODSPVZ_CAMPAIGN_LEVEL"));
@@ -65,7 +66,7 @@ public static partial class GodsPVZGameplayAuditR28
         File.Copy(checkpoint,Path.Combine(Application.persistentDataPath,"PlayerSaves.json"));
     }
 
-    static bool CampaignUpgradeBeforeEntry => EarnedRescue||CampaignLevel==2||
+    static bool CampaignUpgradeBeforeEntry => (EarnedRescue&&!EarnedRescueResume)||CampaignLevel==2||
         (CampaignLevel==3&&(CampaignCase=="natural_campaign_resume_3"||SniperProbe||SupportCampaign))||
         SupportCampaignLevelFour;
 
@@ -290,6 +291,7 @@ public static partial class GodsPVZGameplayAuditR28
         var enemies=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
             ScreenPoint(z.transform.position,out _)).OrderByDescending(IsSupportReplayLaneThreat)
             .ThenBy(z=>z.transform.position.x).ToArray();
+        if(EarnedRescue)enemies=enemies.OrderBy(RainHouseEta).ToArray();
         if(SupportCampaignSleet) {
             // Clear the approaching ice shooters before they can repeatedly freeze the field.
             enemies=enemies.OrderBy(z=>RainHouseEta(z)<=8f?0:Int(z,"ID")==7?1:2)
@@ -389,7 +391,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(!ReferenceEquals(observedAimOwner,null)&&!Live(observedAimOwner))
             Event("CAMPAIGN_AIM_OWNER_DESTROYED",observedAimOwnerInstance,0,0,
                 "hand="+F(Find("MouseManager"),"handItemType")+" ownerCleared="+ReferenceEquals(owner,null));
-        if(SupportCampaignRain&&owner!=rainLockedSniperOwner) {
+        if((SupportCampaignRain||EarnedRescue)&&owner!=rainLockedSniperOwner) {
             rainLockedSniperOwner=owner;
             rainLockedSniperTarget=null;
             rainCameraWaitSince=-1f;

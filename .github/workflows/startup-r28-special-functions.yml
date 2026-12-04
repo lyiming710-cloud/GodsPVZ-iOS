@@ -470,7 +470,7 @@ jobs:
       uses: actions/download-artifact@v4
       with:
         github-token: ${{ github.token }}
-        run-id: ${{ inputs.cases == 'natural_campaign_earned_rescue' && '47344978277' || inputs.cases == 'natural_campaign_support_8' && '47270516536' || (inputs.cases == 'natural_campaign_support_7' || inputs.cases == 'natural_campaign_support_7_sniper_short') && '47035744064' || (inputs.cases == 'natural_campaign_support_6' || inputs.cases == 'natural_campaign_support_6_grid') && '47007393944' || inputs.cases == 'natural_campaign_support_5' && '47002608072' || inputs.cases == 'natural_campaign_resume_2' && '46647959210' || '46736854827' }}
+        run-id: ${{ inputs.cases == 'natural_campaign_earned_rescue' && '47387244308' || inputs.cases == 'natural_campaign_support_8' && '47270516536' || (inputs.cases == 'natural_campaign_support_7' || inputs.cases == 'natural_campaign_support_7_sniper_short') && '47035744064' || (inputs.cases == 'natural_campaign_support_6' || inputs.cases == 'natural_campaign_support_6_grid') && '47007393944' || inputs.cases == 'natural_campaign_support_5' && '47002608072' || inputs.cases == 'natural_campaign_resume_2' && '46647959210' || '46736854827' }}
         name: STARTUP-R28-DESKTOP-UI
         path: ${{ runner.temp }}/r28-natural-checkpoint
     - name: Play the requested desktop route in Unity
@@ -493,8 +493,8 @@ jobs:
           levels="1 2 3 4"
           if [[ "$GODSPVZ_MENU_CASES" = natural_campaign_earned_rescue ]]; then
             levels="1"
-            earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-8/SUPPORTED-CAMPAIGN-SAVE.json"
-            printf '%s  %s\n' 07de3b4ff800940741250bc36ab41e778196f27fc242345d8e7895ff04872b8e "$earned" | sha256sum --check
+            earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-1/EARNED-UPGRADES-SAVE.json"
+            printf '%s  %s\n' 853ea6710996e067fd63ff749165824f669b976e417ec0f7cd478ef3de3e998d "$earned" | sha256sum --check
           elif [[ "$GODSPVZ_MENU_CASES" = natural_campaign_support_8 ]]; then
             levels="8"
             earned="$RUNNER_TEMP/r28-natural-checkpoint/desktop-campaign-7/SUPPORTED-CAMPAIGN-SAVE.json"

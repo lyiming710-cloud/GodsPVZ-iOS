@@ -497,7 +497,7 @@ public static partial class GodsPVZGameplayAuditR28
         return true;
     }
     static MonoBehaviour SkillTarget(Component plant,out Vector2 point) {
-        if(NaturalCampaign&&CampaignLevel>1)return CampaignSkillTarget(plant,out point);
+        if(CampaignCombat)return CampaignSkillTarget(plant,out point);
         point=Vector2.zero;
         int plantRow=Int(plant,"GridY");
         var skill=Read(plant,"skill");
@@ -650,7 +650,7 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(skillOwner!=null) {
             if(TrySniperEmptyControl(mouse,skillOwner))return true;
-            bool rainSniper=SupportCampaignRain&&Int(skillOwner,"ID")==0;
+            bool rainSniper=(SupportCampaignRain||EarnedRescue)&&Int(skillOwner,"ID")==0;
             if(rainSniper&&!RainCameraReady(skillOwner))return true;
             if(rainSniper&&TryRainEmptyControl(mouse,skillOwner))return true;
             if(!rainSniper&&(SniperWaitForCamera||(SupportCampaign&&!campaignVerifiedSkills.Contains(0)))&&
@@ -678,6 +678,8 @@ public static partial class GodsPVZGameplayAuditR28
             bool clickAtReticle=CampaignCombat&&Int(skillOwner,"ID")==0;
             if(clickAtReticle) {
                 var underReticle=Call(mouse,"GetZombieUnderMouse",0) as MonoBehaviour;
+                if(EarnedRescue&&Live(underReticle)&&Bool(underReticle,"isOnBoard")&&
+                    !Bool(underReticle,"isDying")&&!Bool(underReticle,"isDied"))target=underReticle;
                 if(underReticle!=target) {
                     if(campaignAimAdjustments++<2) {
                         if(rainSniper) RainSniperAim(skillOwner,target,campaignAimAdjustments,out aimPoint);
