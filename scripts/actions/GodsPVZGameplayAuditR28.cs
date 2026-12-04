@@ -905,7 +905,7 @@ public static partial class GodsPVZGameplayAuditR28
                 var rescueButton=Read(entryRescue,"button") as Component;
                 RequireObserved("earned_rescue_enabled",Equals(Property(rescueButton,"interactable"),true),"earned profile unlock");
                 Screenshot("unlocked-rescue");
-                Request(UiPoint(rescueButton),"select unlocked Rescue 1");next=2;break;
+                Request(UiPoint(rescueButton.gameObject),"select unlocked Rescue 1");next=2;break;
             case 29:
                 action=SupportCampaign?"Enter the original Adventure "+CampaignLevel+" replay":"Click the normal Adventure entry button";
                 if(SupportCampaign)EnterSupportReplay();
