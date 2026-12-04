@@ -97,7 +97,7 @@ public static partial class GodsPVZGameplayAuditR28
     static Action[] earnedActions;
     static Action[] EarnedUpgradeActions() {
         var steps=new List<Action>{Tap("AlmanacOnclick","MainUIController"),Tap("OpenPlantHome","AlmanacUIController")};
-        void Level(int id,int start,int goal,int cost,int materials,bool skill) {
+        void Level(int id,int start,int goal,int cost,int materials) {
             steps.Add(()=>MenuPoint(AlmanacCard(id).gameObject,"open upgrade plant "+id));
             steps.Add(()=>RequireObserved("earned_original_level_"+id,Int(SavedPlant(CurrentSave(),id),"level")==start,"plant="+id));
             for(int i=start;i<goal;i++)steps.Add(PathTap("/LvUp/LevelSelector/NextLevel"));
@@ -109,24 +109,19 @@ public static partial class GodsPVZGameplayAuditR28
             });
             steps.Add(Tap("Button_LevelUp","Almanac_PlantDetail"));
             steps.Add(()=>{CheckPurchase();RequireObserved("earned_level_applied_"+id,Int(SavedPlant(CurrentSave(),id),"level")==goal,"plant="+id+" level="+goal);});
-            if(skill){
-                steps.Add(Tap("Button_TargetSkillUp","Almanac_PlantDetail"));
-                steps.Add(()=>{
-                    ReadPurchase("targetSkillLevel");
-                    RequireObserved("earned_skill_price",menuPurchase.Target==2&&menuPurchase.Price==0&&menuPurchase.Demand.Count==1&&
-                        menuPurchase.Demand.TryGetValue(28,out int qty)&&qty==3,"skill target="+menuPurchase.Target);
-                    Screenshot("earned-skill-price");
-                });
-                steps.Add(Tap("Button_SkillUp","Almanac_PlantDetail"));
-                steps.Add(()=>{CheckPurchase();RequireObserved("earned_skill_applied",Int(SavedPlant(CurrentSave(),id),"skillLevel")==2,"sniper skill level 2");});
-                steps.Add(Tap("CloseSkillUpPage","Almanac_PlantDetail"));
-            }
+            if(id==0)steps.Add(()=>{
+                RequireObserved("earned_skill_kept_at_one",Int(SavedPlant(CurrentSave(),0),"skillLevel")==1&&
+                    SupplyQuantity(CurrentSave(),28)==3,"original UI locks skill upgrades until deification; no rank purchase in this plan");
+                Screenshot("earned-skill-locked");
+            });
+            steps.Add(()=>File.Copy(Path.Combine(Application.persistentDataPath,"PlayerSaves.json"),
+                Path.Combine(Folder,"EARNED-UPGRADES-PARTIAL-"+id+".json")));
             steps.Add(Tap("ClosePlantDetial","AlmanacUIController"));
         }
-        Level(0,4,18,1458,46,true); Level(4,1,10,610,27,false); Level(2,1,8,449,21,false);
+        Level(0,4,18,1458,46); Level(4,1,10,610,27); Level(2,1,8,449,21);
         steps.Add(()=>{
             var save=CurrentSave();
-            RequireObserved("earned_remaining_budget",Int(save,"coins")==303&&SupplyQuantity(save,0)==87&&SupplyQuantity(save,28)==0,"coins="+F(save,"coins"));
+            RequireObserved("earned_remaining_budget",Int(save,"coins")==303&&SupplyQuantity(save,0)==87&&SupplyQuantity(save,28)==3,"coins="+F(save,"coins"));
             File.Copy(Path.Combine(Application.persistentDataPath,"PlayerSaves.json"),Path.Combine(Folder,"EARNED-UPGRADES-SAVE.json"));
         });
         steps.Add(PathTap("/PlantHome/Return"));steps.Add(Tap("ReturnMain","AlmanacUIController"));
