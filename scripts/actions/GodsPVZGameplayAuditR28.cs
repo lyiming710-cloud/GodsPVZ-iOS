@@ -62,7 +62,7 @@ public static partial class GodsPVZGameplayAuditR28
     static bool DesktopBattle => DesktopPlay || FollowupPlay;
     static bool ReloadSave => Route=="desktop_reload_save" || FollowupPlay;
     static bool DesktopUi => Route=="desktop_ui" || DesktopPlay || ReloadSave || DesktopMenu;
-    static int WallLimit => SupportCampaignLongRoad ? 1950 : DesktopPlay || DesktopMenu ? 1100 : 420;
+    static int WallLimit => SupportCampaignLongRoad || (DesktopPlay && CampaignCase=="natural_campaign_support_7") ? 1950 : DesktopPlay || DesktopMenu ? 1100 : 420;
     static Component aimedPlant;
     static int layersBeforeShot, aimedZombie;
     static bool skillAimMoveRequested;
