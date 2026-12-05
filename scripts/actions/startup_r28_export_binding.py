@@ -4,6 +4,12 @@ import argparse,hashlib,json,os
 from validate_startup_r28_checkpoint import CANDIDATE
 from admit_startup_r28_test_ipa import SDK
 
+# The isolated diagnostic workflow compiles the exact Rescue desktop candidate
+# from run 47529234020. Older callers still require the original R28 hash.
+RESCUE_CANDIDATE='2f90e5b5a297555bb697ea227a12a69447a57da874ce151148b02c150519a09f'
+REQUESTED=os.environ.get('GODSPVZ_R28_EXPORT_CANDIDATE',CANDIDATE)
+if REQUESTED not in (CANDIDATE,RESCUE_CANDIDATE):raise ValueError('Unsupported R28 diagnostic export candidate')
+
 RECEIPT='startup-r28-export-binding.json'
 REPORT='R28-actual-unity-build-report.json'
 sha=lambda p:hashlib.sha256(Path(p).read_bytes()).hexdigest()
@@ -26,7 +32,7 @@ def files(root):
 
 def validate(xcode,workflow_head):
  xcode=Path(xcode).resolve();data=json.loads((xcode/RECEIPT).read_bytes())
- if data['candidate_sha256']!=CANDIDATE or data['sdk_sha256']!=SDK or data['workflow_head']!=workflow_head:raise ValueError('Export game/SDK/workflow binding mismatch')
+ if data['candidate_sha256']!=REQUESTED or data['sdk_sha256']!=SDK or data['workflow_head']!=workflow_head:raise ValueError('Export game/SDK/workflow binding mismatch')
  if data.get('production_promotion_allowed')is not False or data.get('whole_game_accepted')is not False:raise ValueError('Diagnostic export is not game qualification')
  rows=data['files'];actual=files(xcode);names={r['path']for r in rows}
  if len(rows)!=len(names)or names!=set(actual):raise ValueError('Export inventory changed or duplicated')
@@ -43,10 +49,10 @@ def validate(xcode,workflow_head):
 def create(xcode,plugin,sdk,build_report,workflow_head):
  xcode=Path(xcode).resolve();receipt=xcode/RECEIPT
  if receipt.exists()or(xcode/REPORT).exists():raise ValueError('Never replace a previous export receipt/report')
- if sha(plugin)!=CANDIDATE or sha(sdk)!=SDK:raise ValueError('Unity changed the fixed game or SDK')
+ if sha(plugin)!=REQUESTED or sha(sdk)!=SDK:raise ValueError('Unity changed the fixed game or SDK')
  report=Path(build_report).read_bytes();report_valid(json.loads(report));(xcode/REPORT).write_bytes(report)
  inventory=files(xcode)
- data=dict(scope='EXACT_R28_UNSIGNED_DIAGNOSTIC_UNITY_EXPORT_FULL_FILE_BINDING',candidate_sha256=CANDIDATE,sdk_sha256=SDK,workflow_head=workflow_head,
+ data=dict(scope='EXACT_R28_UNSIGNED_DIAGNOSTIC_UNITY_EXPORT_FULL_FILE_BINDING',candidate_sha256=REQUESTED,sdk_sha256=SDK,workflow_head=workflow_head,
   files=[dict(path=n,bytes=p.stat().st_size,sha256=sha(p))for n,p in sorted(inventory.items())],
   production_promotion_allowed=False,whole_game_accepted=False,complex_level_status='ACTUAL_LOSS_RETAINED',device_execution='NOT_PERFORMED')
  receipt.write_text(json.dumps(data,indent=2)+'\n',encoding='utf-8')

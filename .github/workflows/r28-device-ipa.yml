@@ -1,0 +1,11 @@
+name: R28 exact Rescue candidate unsigned device IPA
+'on':
+  push:
+    branches: [verify/dot-r28-device-ipa-20261205]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  unsigned_ipa:
+    uses: ./.github/workflows/startup-r28-diagnostic-ipa.yml
+    secrets: inherit
