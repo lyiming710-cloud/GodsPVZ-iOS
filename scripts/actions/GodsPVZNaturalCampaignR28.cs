@@ -299,7 +299,10 @@ public static partial class GodsPVZGameplayAuditR28
             ScreenPoint(z.transform.position,out _)).OrderByDescending(IsSupportReplayLaneThreat)
             .ThenBy(z=>z.transform.position.x).ToArray();
         var heldBuckets=EarnedRescue?All("Zombie").Where(WaitingRescueBucket).ToArray():Array.Empty<MonoBehaviour>();
-        if(EarnedRescue)enemies=enemies.Where(z=>!heldBuckets.Contains(z)).OrderBy(z=>RainHouseEta(z)<=7f?0:1)
+        if(EarnedRescue)enemies=enemies.Where(z=>!heldBuckets.Contains(z)&&
+                (heldBuckets.Length==0||!Bool(z,"isStant")&&
+                    (RainPosition(z).x<=-180f||RainHouseEta(z)<=9f)))
+            .OrderBy(z=>RainHouseEta(z)<=7f?0:1).ThenBy(z=>RainPosition(z).x<=-390f?0:1)
             .ThenBy(z=>Int(plant,"ID")==0&&Int(z,"ID")==1?0:1).ThenBy(RainHouseEta).ToArray();
         if(SupportCampaignSleet) {
             // Clear the approaching ice shooters before they can repeatedly freeze the field.
@@ -767,9 +770,45 @@ public static partial class GodsPVZGameplayAuditR28
             }
             if(held.Length>0) {
                 if(Buy(1,5,1,2)||Buy(1,4,1,2))return true;
-                // The ordinary shot can hit the waiting bucket even if the active skill is selective.
-                foreach(int row in lanes.Where(y=>!held.Any(z=>Int(z,"gridY")==y))) {
-                    if(enemies.Any(z=>Int(z,"gridY")==row&&RainHouseEta(z)<=11f)&&Buy(0,row,1,2,3))return true;
+                // Every row can contain a parked bucket. Do not use that as a veto:
+                // let advancing units move ahead of the formation, then defend the rear.
+                var moving=enemies.Where(z=>!held.Contains(z)&&!Bool(z,"isStant"))
+                    .Select(z=>new { Zombie=z, Pos=RainPosition(z), Eta=RainHouseEta(z),
+                        Forecast=(Vector3)Call(z,"GetPredictedPosition",2.2f) })
+                    .OrderBy(z=>z.Eta).ThenBy(z=>z.Pos.x).ToArray();
+                var config=Read(board,"boardConfig");
+                Vector3 Cell(int row,int col)=>(Vector3)Call(config,"GetGridCenterPosition",col,row);
+                bool FarFromHeld(Vector2 pos,float margin)=>held.All(z=>Vector2.Distance(RainPosition(z),pos)>=margin);
+                foreach(var target in moving.Where(z=>z.Pos.x<=-360f&&z.Eta<=11f)) {
+                    var cells=from row in Enumerable.Range(1,5)
+                              from col in Enumerable.Range(1,4)
+                              let pos=Cell(row,col)
+                              let distance=Vector2.Distance(pos,target.Forecast)
+                              where distance<=112f&&FarFromHeld(pos,255f)
+                              orderby distance
+                              select new { Row=row, Col=col };
+                    foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col))return true;
+                }
+                foreach(var target in moving.Where(z=>z.Pos.x<=-135f||z.Eta<=19f)) {
+                    // Prioritize its projected row over the initial spawn row on diagonal paths.
+                    Vector3 ahead=(Vector3)Call(target.Zombie,"GetPredictedPosition",5f);
+                    var interceptRows=Enumerable.Range(1,5).OrderBy(row=>Mathf.Abs(Cell(row,1).y-ahead.y));
+                    foreach(int row in interceptRows.Take(2)) {
+                        if(Buy(0,row,1,2)) {
+                            Event("RESCUE_REAR_INTERCEPT",Instance(board),0,Instance(target.Zombie),
+                                "plant=0 row="+row+" x="+target.Pos.x+" eta="+target.Eta+" held="+held.Length);
+                            return true;
+                        }
+                    }
+                }
+                var cover=moving.FirstOrDefault(z=>z.Pos.x<=-310f&&FarFromHeld(z.Forecast,245f));
+                if(cover!=null) {
+                    foreach(int row in Enumerable.Range(1,5).OrderBy(y=>Mathf.Abs(Cell(y,1).y-cover.Forecast.y)))
+                        if(FarFromHeld(Cell(row,1),350f)&&Buy(4,row,1,2)) {
+                            Event("RESCUE_REAR_INTERCEPT",Instance(board),0,Instance(cover.Zombie),
+                                "plant=4 row="+row+" x="+cover.Pos.x+" eta="+cover.Eta+" held="+held.Length);
+                            return true;
+                        }
                 }
                 return false;
             }
