@@ -346,8 +346,10 @@ public static partial class GodsPVZGameplayAuditR28
                 .OrderByDescending(z=>IsSupportReplayLaneThreat(z.Zombie))
                 .ThenByDescending(z=>Int(z.Zombie,"gridX")<=2).ToArray();
             if(EarnedRescue)forecasts=forecasts
-                .OrderByDescending(z=>forecasts.Count(other=>Vector2.Distance(other.Position,z.Position)<=145f&&RainHouseEta(other.Zombie)<=13f))
+                .OrderByDescending(z=>RainHouseEta(z.Zombie)<=10f)
+                .ThenByDescending(z=>forecasts.Count(other=>Vector2.Distance(other.Position,z.Position)<=105f&&RainHouseEta(other.Zombie)<=16f))
                 .ThenBy(z=>RainHouseEta(z.Zombie)).ToArray();
+
             foreach(var forecast in forecasts) {
                 var allowed=(Vector3)Call(range,"RestraintTargetPosition",forecast.Position);
                 if(EarnedRescue&&heldBuckets.Any(z=>Vector2.Distance(RainPosition(z),allowed)<245f))continue;
@@ -777,19 +779,17 @@ public static partial class GodsPVZGameplayAuditR28
                     "count="+held.Length+" lanes="+String.Join(",",held.Select(z=>Int(z,"gridY")).Distinct()));
             }
             if(held.Length>0) {
-                // Original route: pea shooters regroup on R3/R5 at 50s;
-                // the two upper Armored Flag + Flag pairs march straight at 70s.
-                // R3/R4/R5 sniper at opening can acquire R4C7 across rows.
-                int upper=report.battle_attempts>1?2:1;
-                if(Buy(4,3,1)) {
-                    Event("RESCUE_AUTHORED_DEPLOY",Instance(board),0,0,"mortar R3C1: pre-arm; use manual fire for path crossovers");
+                // A rear sniper on either upper lane attacked R1C8 before the
+                // first random spawn in the recorded opening. Reserve sniper until
+                // the formation wakes. The selected mortar skill has no auto shot.
+                int mortarRow=report.battle_attempts>1?2:3;
+                if(Buy(4,mortarRow,2,1)) {
+                    Event("RESCUE_AUTHORED_DEPLOY",Instance(board),0,0,
+                        "manual-only mortar R"+mortarRow+"C2; hold automatic sniper until sentries move");
                     return true;
                 }
-                if(Buy(0,upper,1)) {
-                    Event("RESCUE_AUTHORED_DEPLOY",Instance(board),0,0,"sniper back upper row="+upper+"; prioritize living pea shooters and flag runners");
-                    return true;
-                }
-                if(Buy(1,2,1,2)||Buy(1,1,1,2)) return true;
+                if(Buy(1,4,1,2)) return true;
+
                 return false;
             }
             if(RescueRewardForEarned(board)&&Buy(3,4,3,4,5))return true;
