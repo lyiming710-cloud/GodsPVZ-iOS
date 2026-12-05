@@ -1,0 +1,17 @@
+name: R28 plant HUD teardown regression
+'on':
+  push:
+    branches: [verify/dot-r28-plant-hud-20261205]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plant_hud:
+    uses: ./.github/workflows/startup-r28-special-functions.yml
+    with:
+      cases: natural_campaign_earned_rescue
+      desktop_ui: true
+      desktop_play: true
+      plant_hud_regression: true
+    secrets: inherit

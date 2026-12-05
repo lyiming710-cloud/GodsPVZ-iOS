@@ -283,6 +283,65 @@ public static partial class GodsPVZGameplayAuditR28
         var row=new BattleStateRow{utc=DateTime.UtcNow.ToString("o"),time=Time.time.ToString("R",CultureInfo.InvariantCulture),frame=Time.frameCount,board_instance=board.GetInstanceID(),enemy_instance=Instance(enemy),active_enemy_managers=All("EnemyManager").Length,enemy_active=component!=null&&component.gameObject.activeInHierarchy,enemy_enabled=component!=null&&component.enabled,game_start_countdown=F(board,"gameStartCountdown"),game_pause=F(board,"gamePause"),is_finished=F(board,"isFinished"),is_failed=F(board,"isFailed"),is_won=F(board,"isWon"),time_scale=Time.timeScale.ToString("R",CultureInfo.InvariantCulture),card_bank_hidden=F(board,"cardBankHidden"),configured_flags=Int(enemy,"flagsNum"),configured_waves=Int(enemy,"wavesNum"),flag_count=ObservedCount(flags),current_flag=flag,current_wave=Int(enemy,"theWave"),current_flag_wave_count=ObservedCount(Read(current,"waves")),pre_enemy_count=ObservedCount(Read(enemy,"enemies_pre")),enemy_next_wave=F(enemy,"nextWaveTime"),enemy_next_flag=F(enemy,"nextFlagWaveTime"),enemy_first_wave=F(enemy,"firstWaveTime"),enemy_finished=F(enemy,"finish"),bank_card_count=ObservedCount(Read(bank,"cardList")),zombie_list_count=ObservedCount(Read(Read(board,"zombieManager"),"zombieList")),plant_list_count=ObservedCount(Read(Read(board,"plantManager"),"plantList"))};
         File.AppendAllText(Path.Combine(Folder,"BATTLE-STATE.jsonl"),JsonUtility.ToJson(row)+"\n");
     }
+
+    sealed class PlantHudTrack {
+        public MonoBehaviour plant;
+        public GameObject hud;
+        public int plantId, ownerId, hudId, row, col, retiredFrame=-1;
+        public bool confirmed;
+    }
+    static bool PlantHudRegression => EarnedRescue&&Environment.GetEnvironmentVariable("GODSPVZ_PLANT_HUD_REGRESSION")=="1";
+    static readonly Dictionary<int,PlantHudTrack> plantHudTracks=new Dictionary<int,PlantHudTrack>();
+    static readonly HashSet<int> plantHudRetired=new HashSet<int>();
+    static int plantHudBoardId;
+    static bool plantHudOrphan,plantHudLiveControl;
+
+    static void ObservePlantHudRegression(MonoBehaviour board) {
+        int boardId=Instance(board);
+        if(plantHudBoardId!=boardId) {plantHudBoardId=boardId;plantHudTracks.Clear();}
+        if(Bool(board,"isFailed")||Bool(board,"isFinished"))return;
+        foreach(var p in All("Plant")) {
+            if(!Bool(p,"isOnField")||Bool(p,"isDied")||!ReferenceEquals(Read(p,"board"),board))continue;
+            int type=Int(p,"ID"), owner=Instance(p);
+            if(!(Read(p,"UI_HP") is GameObject hud)||hud==null||!hud.activeInHierarchy||
+                !ReferenceEquals(Read(Read(p,"hpUIController"),"plant"),p))continue;
+            if(type==0)plantHudLiveControl=true;
+            if(type!=1&&type!=2&&type!=4||plantHudTracks.ContainsKey(owner))continue;
+            var tracked=new PlantHudTrack {plant=p,hud=hud,plantId=type,ownerId=owner,hudId=hud.GetInstanceID(),
+                row=Int(p,"GridY"),col=Int(p,"GridX")};
+            plantHudTracks.Add(owner,tracked);
+            Event("PLANT_HUD_OWNED_AND_VISIBLE",owner,owner,tracked.hudId,
+                "plant="+type+" row="+tracked.row+" col="+tracked.col+" hud="+tracked.hudId);
+        }
+        foreach(var v in plantHudTracks.Values) {
+            // Unity's null semantics confirm destruction of actual scene objects.
+            // Wait three rendered frames after owner removal for deferred destroy.
+            if(v.confirmed||v.plant!=null)continue;
+            if(v.retiredFrame<0)v.retiredFrame=Time.frameCount;
+            if(v.hud!=null&&Time.frameCount-v.retiredFrame<3)continue;
+            v.confirmed=true;
+            bool cleaned=v.hud==null;
+            if(cleaned)plantHudRetired.Add(v.plantId);else plantHudOrphan=true;
+            Event(cleaned?"PLANT_HUD_CLEANED":"PLANT_HUD_ORPHAN",v.ownerId,v.ownerId,v.hudId,
+                "plant="+v.plantId+" row="+v.row+" col="+v.col+" hud="+v.hudId+
+                " retired_frame="+v.retiredFrame+" hud_active="+(!cleaned&&v.hud.activeInHierarchy));
+            Screenshot((cleaned?"plant-hud-cleaned-":"plant-hud-orphan-")+v.plantId);
+        }
+    }
+
+    static bool CompletePlantHudRegression() {
+        if(!PlantHudRegression)return false;
+        bool covered=plantHudRetired.Contains(1)&&plantHudRetired.Contains(2)&&plantHudRetired.Contains(4)&&plantHudLiveControl;
+        if(!plantHudOrphan&&!covered)return false;
+        bool pass=covered&&!plantHudOrphan&&report.runtime_errors.Count==0;
+        CheckNow("native_plant_teardown_cleans_only_retired_plant_hud",pass,
+            "retired="+String.Join(",",plantHudRetired.OrderBy(id=>id))+" live_sniper_bar="+plantHudLiveControl+
+            " orphan="+plantHudOrphan+" runtime_errors="+report.runtime_errors.Count);
+        Finish(pass,pass?"PLANT_HUD_REGRESSION_PASSED":"PLANT_HUD_REGRESSION_FAILED");
+        return true;
+    }
+
+
     static void Observe() {
         if(Time.frameCount==lastObservedFrame)return;lastObservedFrame=Time.frameCount;report.last_frame=Time.frameCount;report.observed_frames++;
         var b=Find("Board");if(b==null||Instance(b)==restartedBoard)return;if(Time.unscaledTime-lastBattleState>=2){ObserveBattleState(b);lastBattleState=Time.unscaledTime;}
@@ -297,6 +356,7 @@ public static partial class GodsPVZGameplayAuditR28
             }
         }
         if(!Bool(b,"gameStart"))return;
+        if(PlantHudRegression)ObservePlantHudRegression(b);
         if(SupportCampaign)ObserveCampaignOwnSkills();
         if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));
             if(SupportCampaignLongRoad)ObserveLongRoadStart(b);
@@ -830,7 +890,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(RescueAudit){TickRescue();return;}
         if(PauseSupportAudit){TickPauseSupport();return;}
         if(DesktopMenu){TickMenu();return;}
-        try{GodsPVZAttackTraceR28.Capture();Observe();if(EditorApplication.timeSinceStartup-lastSave>5)Save();if(InputPending())return;var actualBoard=Find("Board");if(actualBoard!=null&&Bool(actualBoard,"isFailed")){HandleGameLoss(actualBoard);return;}}catch(Exception ex){Log("Gameplay observation/input error: "+ex.Message,ex.ToString(),LogType.Error);Finish(false,"PROBE_OR_INPUT_FAILED");return;}
+        try{GodsPVZAttackTraceR28.Capture();Observe();if(CompletePlantHudRegression())return;if(EditorApplication.timeSinceStartup-lastSave>5)Save();if(InputPending())return;var actualBoard=Find("Board");if(actualBoard!=null&&Bool(actualBoard,"isFailed")){HandleGameLoss(actualBoard);return;}}catch(Exception ex){Log("Gameplay observation/input error: "+ex.Message,ex.ToString(),LogType.Error);Finish(false,"PROBE_OR_INPUT_FAILED");return;}
         if(DateTime.UtcNow.Ticks<Int64.Parse(SessionState.GetString(Next,"0")))return;
         int stage=SessionState.GetInt(Stage,0),next=stage+1;string action="";
         try{
