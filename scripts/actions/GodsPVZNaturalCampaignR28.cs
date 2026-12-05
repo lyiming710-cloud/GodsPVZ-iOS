@@ -313,10 +313,12 @@ public static partial class GodsPVZGameplayAuditR28
     static bool RescueFifthLaneRunner(Component z) => Int(z,"ID")==1&&Int(z,"gridY")==5&&
         !Bool(z,"isStant")&&(RainPosition(z).x<=65f||RainHouseEta(z)<=19f);
 
-    // Include the native launch animation before the 1.05-second flight.
+    static bool RescueEarlyMortarTrial => RescueRecordedPlay&&report.battle_attempts==1;
+    // Include the native launch animation before the 1.05-second flight on
+    // the first attempt. Keep the proven earlier opening on the retry.
     // The prior recording had six to eight frames from click to projectile.
     static Vector3 RescueMortarForecast(Component z) =>
-        (Vector3)Call(z,"GetPredictedPosition",RescueRecordedPlay?1.90f:1.05f);
+        (Vector3)Call(z,"GetPredictedPosition",RescueEarlyMortarTrial?1.90f:1.05f);
 
     static string lastGiftMortarGate;
     static MonoBehaviour RescueGift() => All("Device").FirstOrDefault(q=>Int(q,"ID")==3&&q.gameObject.activeInHierarchy&&
@@ -385,7 +387,7 @@ public static partial class GodsPVZGameplayAuditR28
                 .ThenByDescending(z=>Int(z.Zombie,"gridX")<=2).ToArray();
             if(EarnedRescue)forecasts=forecasts
                 .OrderByDescending(z=>RainHouseEta(z.Zombie)<=10f)
-                .ThenByDescending(z=>RescueRecordedPlay&&wave<=2&&Int(z.Zombie,"gridY")==2&&Int(z.Zombie,"ID")==2)
+                .ThenByDescending(z=>RescueEarlyMortarTrial&&wave<=2&&Int(z.Zombie,"gridY")==2&&Int(z.Zombie,"ID")==2)
                 .ThenByDescending(z=>forecasts.Count(other=>Vector2.Distance(other.Position,z.Position)<=105f&&RainHouseEta(other.Zombie)<=16f))
                 .ThenBy(z=>RainHouseEta(z.Zombie)).ToArray();
 
@@ -888,8 +890,8 @@ public static partial class GodsPVZGameplayAuditR28
                 return true;
             }
             if(!urgentOnly&&videoOpeningAttempt!=report.battle_attempts&&held.Length>0) {
-                if(!RescueRecordedPlay&&Buy(1,5,1,2))return true;
-                int mortarCol=RescueRecordedPlay?4:(report.battle_attempts>1?4:3);
+                if(!RescueEarlyMortarTrial&&Buy(1,5,1,2))return true;
+                int mortarCol=report.battle_attempts>1?4:3;
                 int mortarRow=3;
                 if(Buy(4,mortarRow,mortarCol,3,2,1)) {
                     Event("RESCUE_VIDEO_OPENING",Instance(board),0,0,
@@ -898,7 +900,7 @@ public static partial class GodsPVZGameplayAuditR28
                 }
                 // When affordable, plant the mortar before tending the sunflower so
                 // its emergence and the first three shots have more time.
-                if(RescueRecordedPlay&&Buy(1,5,1,2))return true;
+                if(RescueEarlyMortarTrial&&Buy(1,5,1,2))return true;
                 return false;
             }
 
