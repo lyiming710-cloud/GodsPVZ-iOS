@@ -279,7 +279,7 @@ public static partial class GodsPVZGameplayAuditR28
 
     static bool WaitingRescueBucket(Component zombie) =>
         Int(zombie,"ID")==10&&Bool(zombie,"isOnBoard")&&!Bool(zombie,"isDying")&&!Bool(zombie,"isDied")&&
-        (Bool(zombie,"isStant")||Convert.ToSingle(Read(zombie,"waitingTime"))>2f);
+        Bool(zombie,"isStant")&&Convert.ToSingle(Read(zombie,"waitingTime"))>2f;
     static int lastRescueWaitingBuckets=-1;
 
     static bool CampaignWantsSkill(Component plant)
@@ -779,36 +779,37 @@ public static partial class GodsPVZGameplayAuditR28
                 var config=Read(board,"boardConfig");
                 Vector3 Cell(int row,int col)=>(Vector3)Call(config,"GetGridCenterPosition",col,row);
                 bool FarFromHeld(Vector2 pos,float margin)=>held.All(z=>Vector2.Distance(RainPosition(z),pos)>=margin);
-                foreach(var target in moving.Where(z=>z.Pos.x<=-360f&&z.Eta<=11f)) {
-                    var cells=from row in Enumerable.Range(1,5)
-                              from col in Enumerable.Range(1,4)
-                              let pos=Cell(row,col)
-                              let distance=Vector2.Distance(pos,target.Forecast)
-                              where distance<=112f&&FarFromHeld(pos,255f)
-                              orderby distance
-                              select new { Row=row, Col=col };
-                    foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col))return true;
-                }
-                foreach(var target in moving.Where(z=>z.Pos.x<=-135f||z.Eta<=19f)) {
-                    // Prioritize its projected row over the initial spawn row on diagonal paths.
+                // Cherry Blaster's follow-up can hit beyond its visible opening blast.
+                // Do not plant it while the formation is still parked.
+                foreach(var target in moving.Where(z=>z.Pos.x<=-105f||z.Eta<=22f)) {
                     Vector3 ahead=(Vector3)Call(target.Zombie,"GetPredictedPosition",5f);
-                    var interceptRows=Enumerable.Range(1,5).OrderBy(row=>Mathf.Abs(Cell(row,1).y-ahead.y));
-                    foreach(int row in interceptRows.Take(2)) {
-                        if(Buy(0,row,1,2)) {
+                    int finalRow=0;
+                    if(Read(target.Zombie,"path") is System.Collections.IList nodes) foreach(var node in nodes) {
+                        int y=Int(node,"gridY");
+                        if(Int(node,"gridX")==0&&y>=1&&y<=5){finalRow=y;break;}
+                    }
+                    var interceptRows=Enumerable.Range(1,5)
+                        .OrderBy(y=>y==finalRow?0:1).ThenBy(y=>Mathf.Abs(Cell(y,1).y-ahead.y));
+                    foreach(int row in interceptRows) {
+                        // The isolated front bucket in row 4 was reached by normal sniper fire;
+                        // row 2 at column 1 had enough separation in the recorded opener.
+                        float gunX=Cell(row,1).x;
+                        if(held.Any(z=>Int(z,"gridY")==row&&RainPosition(z).x-gunX<735f))continue;
+                        if(Buy(0,row,1)) {
                             Event("RESCUE_REAR_INTERCEPT",Instance(board),0,Instance(target.Zombie),
-                                "plant=0 row="+row+" x="+target.Pos.x+" eta="+target.Eta+" held="+held.Length);
+                                "plant=0 row="+row+" path_final_row="+finalRow+
+                                " x="+target.Pos.x+" eta="+target.Eta+" held="+held.Length);
                             return true;
                         }
                     }
                 }
-                var cover=moving.FirstOrDefault(z=>z.Pos.x<=-310f&&FarFromHeld(z.Forecast,245f));
-                if(cover!=null) {
-                    foreach(int row in Enumerable.Range(1,5).OrderBy(y=>Mathf.Abs(Cell(y,1).y-cover.Forecast.y)))
-                        if(FarFromHeld(Cell(row,1),350f)&&Buy(4,row,1,2)) {
-                            Event("RESCUE_REAR_INTERCEPT",Instance(board),0,Instance(cover.Zombie),
-                                "plant=4 row="+row+" x="+cover.Pos.x+" eta="+cover.Eta+" held="+held.Length);
-                            return true;
-                        }
+                // Start the 15s emergence while the advancing enemy is still well outside the house.
+                // Manual shell targets remain limited to impact areas without parked buckets.
+                var cover=moving.FirstOrDefault(z=>z.Pos.x<=-130f&&FarFromHeld(z.Forecast,300f));
+                if(cover!=null&&FarFromHeld(Cell(3,1),420f)&&Buy(4,3,1)) {
+                    Event("RESCUE_REAR_INTERCEPT",Instance(board),0,Instance(cover.Zombie),
+                        "plant=4 row=3 early_emergence=true x="+cover.Pos.x+" eta="+cover.Eta+" held="+held.Length);
+                    return true;
                 }
                 return false;
             }
