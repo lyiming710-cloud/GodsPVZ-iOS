@@ -281,11 +281,23 @@ public static partial class GodsPVZGameplayAuditR28
         Int(zombie,"ID")==10&&Bool(zombie,"isOnBoard")&&!Bool(zombie,"isDying")&&!Bool(zombie,"isDied")&&
         Bool(zombie,"isStant")&&Convert.ToSingle(Read(zombie,"waitingTime"))>2f;
     static int lastRescueWaitingBuckets=-1;
+    static int videoOpeningAttempt=-1;
+    static float videoOpeningAt=-1f;
+
+    // R1/R2 sentries have native 70-second paths; the lower seven are the 9999s group.
+    static bool VideoUpperSentry(Component z) =>
+        Int(z,"ID")==10&&Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
+        Int(z,"gridY")<=2&&Int(z,"gridY")>=1;
+
+    static bool VideoCherryWindow() => EarnedRescue&&videoOpeningAttempt!=report.battle_attempts&&
+        All("Zombie").Any(z=>VideoUpperSentry(z)&&!Bool(z,"isStant"));
+
 
     static bool CampaignWantsSkill(Component plant)
     {
         // Cherry Blaster's first skill fires through its normal attack sequence.
-        if(SupportCampaignWithCherry&&Int(plant,"ID")==2)return false;
+        if((SupportCampaignWithCherry||EarnedRescue)&&Int(plant,"ID")==2)return false;
+        if(VideoCherryWindow()&&(Int(plant,"ID")==1||Int(plant,"ID")==4))return false;
         if(Bool(Read(plant,"skill"),"needManualSeek"))return CampaignSkillTarget(plant,out _)!=null;
         if(Int(plant,"ID")!=1)return CampaignSkillTarget(plant,out _)!=null;
         if(EarnedRescue && All("Zombie").Any(WaitingRescueBucket)) return Int(Read(Find("Board"),"sunManager"),"sunPoint")<1600;
@@ -340,6 +352,7 @@ public static partial class GodsPVZGameplayAuditR28
             }
         }
         if(Int(plant,"ID")==4) {
+            if(VideoCherryWindow())return null;
             // The original flight time is 1.05 seconds and its aim is clamped to range 1.
             var range=Call(Read(plant,"attackRangeUIController"),"GetAttackRange",1);
             var forecasts=enemies.Select(z=>new {Zombie=z, Position=(Vector3)Call(z,"GetPredictedPosition",1.05f)})
@@ -350,6 +363,18 @@ public static partial class GodsPVZGameplayAuditR28
                 .ThenByDescending(z=>forecasts.Count(other=>Vector2.Distance(other.Position,z.Position)<=105f&&RainHouseEta(other.Zombie)<=16f))
                 .ThenBy(z=>RainHouseEta(z.Zombie)).ToArray();
 
+            if(EarnedRescue && videoOpeningAttempt==report.battle_attempts &&
+                !All("Zombie").Any(VideoUpperSentry) && !forecasts.Any(z=>RainHouseEta(z.Zombie)<8f)) {
+                var gift=All("Device").FirstOrDefault(q=>Int(q,"ID")==3&&q.gameObject.activeInHierarchy&&
+                    Convert.ToSingle(Read(q,"healthPoint"))>0f);
+                if(gift!=null) {
+                    var center=gift.transform.position;
+                    var giftAim=(Vector3)Call(range,"RestraintTargetPosition",center);
+                    if(Vector2.Distance(giftAim,center)<=2f&&
+                        !heldBuckets.Any(z=>Vector2.Distance(RainPosition(z),giftAim)<110f)&&ScreenPoint(giftAim,out point))
+                        return gift;
+                }
+            }
             foreach(var forecast in forecasts) {
                 var allowed=(Vector3)Call(range,"RestraintTargetPosition",forecast.Position);
                 if(EarnedRescue&&heldBuckets.Any(z=>Vector2.Distance(RainPosition(z),allowed)<245f))continue;
@@ -771,44 +796,74 @@ public static partial class GodsPVZGameplayAuditR28
         }
 
         if(EarnedRescue) {
-            // The authored bucket formation waits until disturbed. Harvest sun and avoid waking it.
-            var held=All("Zombie").Where(WaitingRescueBucket).ToArray();
+            var allZombies=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")).ToArray();
+            var held=allZombies.Where(WaitingRescueBucket).ToArray();
+            var upper=allZombies.Where(VideoUpperSentry).ToArray();
+            var moving=upper.Where(z=>!Bool(z,"isStant")).ToArray();
             if(lastRescueWaitingBuckets!=held.Length) {
                 lastRescueWaitingBuckets=held.Length;
                 Event("RESCUE_WAITING_BUCKET_COUNT",Instance(board),0,0,
-                    "count="+held.Length+" lanes="+String.Join(",",held.Select(z=>Int(z,"gridY")).Distinct()));
+                    "count="+held.Length+" upper="+upper.Length+" moving="+moving.Length);
             }
-            if(held.Length>0) {
-                // A rear sniper on either upper lane attacked R1C8 before the
-                // first random spawn in the recorded opening. Reserve sniper until
-                // the formation wakes. The selected mortar skill has no auto shot.
-                int mortarRow=report.battle_attempts>1?2:3;
-                if(Buy(4,mortarRow,2,1)) {
-                    Event("RESCUE_AUTHORED_DEPLOY",Instance(board),0,0,
-                        "manual-only mortar R"+mortarRow+"C2; hold automatic sniper until sentries move");
+            var config=Read(board,"boardConfig");
+            if(videoOpeningAttempt!=report.battle_attempts&&moving.Length>0) {
+                var predicted=moving.Select(z=>(Vector3)Call(z,"GetPredictedPosition",1.65f)).ToArray();
+                var cells=from col in Enumerable.Range(2,6)
+                          where CampaignTargetCell(board,null,col,2,out _)
+                          let pos=(Vector3)Call(config,"GetGridCenterPosition",col,2)
+                          let dx=predicted.Max(p=>Mathf.Abs(p.x-pos.x))
+                          where dx<=65f
+                          orderby dx
+                          select new {Col=col,Pos=pos};
+                foreach(var cell in cells) if(Buy(2,2,cell.Col)) {
+                    videoOpeningAttempt=report.battle_attempts;
+                    videoOpeningAt=report.observed_game_seconds;
+                    Event("RESCUE_VIDEO_UPPER_CHERRY",Instance(board),0,0,
+                        "wave="+wave+" t="+videoOpeningAt+" cell=R2C"+cell.Col+
+                        " armor="+String.Join(";",moving.Select(z=>Instance(z)+":"+CombatHealth(z)))+
+                        " forecast="+String.Join(";",predicted.Select(p=>p.ToString())));
                     return true;
                 }
-                if(Buy(1,4,1,2)) return true;
+            }
 
+            if(RescueRewardForEarned(board)&&Buy(3,4,6,5,4,3)) {
+                Event("RESCUE_VIDEO_KNIGHT",Instance(board),0,0,"real reward card at wave="+wave);
+                return true;
+            }
+            if(videoOpeningAttempt!=report.battle_attempts&&held.Length>0) {
+                if(Buy(1,5,1,2))return true;
+                int mortarCol=report.battle_attempts>1?4:3;
+                if(Buy(4,3,mortarCol,3,2,1)) {
+                    Event("RESCUE_VIDEO_OPENING",Instance(board),0,0,
+                        "manual mortar R3C"+mortarCol+"; sunflower R5C1; hold sniper until upper guards are dealt with");
+                    return true;
+                }
                 return false;
             }
-            if(RescueRewardForEarned(board)&&Buy(3,4,3,4,5))return true;
-            var immediate=enemies.Where(z=>!Bool(z,"isStant")&&RainPosition(z).x<-355f)
-                .Select(z=>new { Zombie=z, Eta=RainHouseEta(z), Pos=(Vector3)Call(z,"GetPredictedPosition",1.2f) })
+
+            // Give the native cherry its fuse, then observe whether a follow-up is needed.
+            if(videoOpeningAttempt==report.battle_attempts&&report.observed_game_seconds<videoOpeningAt+4f) return false;
+            if(held.Length<=7&&(upper.Length==0||held.Length==0)) {
+                if(Buy(0,1,2,1)||Buy(1,1,1,2))return true;
+            }
+            if(Buy(4,3,3,2,4))return true;
+            if(held.Length>0&&wave>=7&&plants.Any(p=>Int(p,"ID")==3)&&upper.Length==0) {
+                if(Buy(2,4,7,8))return true;
+            }
+            if(held.Length>0)return false;
+            var immediate=enemies.Where(z=>!Bool(z,"isStant")&&RainPosition(z).x<-295f)
+                .Select(z=>new { Zombie=z, Eta=RainHouseEta(z), Pos=(Vector3)Call(z,"GetPredictedPosition",1.60f) })
                 .Where(z=>z.Eta<=12f).OrderBy(z=>z.Eta).ToArray();
-            var config=Read(board,"boardConfig");
             foreach(var target in immediate) {
                 var cells=from row in Enumerable.Range(1,5)
-                          from col in Enumerable.Range(1,5)
+                          from col in Enumerable.Range(1,7)
                           let pos=(Vector3)Call(config,"GetGridCenterPosition",col,row)
                           let dist=Vector2.Distance(pos,target.Pos)
-                          where dist<=110f
+                          where dist<=125f
                           orderby dist
                           select new {Row=row,Col=col};
                 foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col))return true;
             }
-            if(Buy(4,3,1,2)||Buy(0,report.battle_attempts>1?2:1,1)||Buy(1,2,1,2)||Buy(1,1,1,2))return true;
-
             return false;
         }
         if(SupportCampaignSleet) {
