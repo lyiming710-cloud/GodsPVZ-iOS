@@ -291,6 +291,7 @@ public static partial class GodsPVZGameplayAuditR28
         public bool confirmed;
     }
     static bool PlantHudRegression => EarnedRescue&&Environment.GetEnvironmentVariable("GODSPVZ_PLANT_HUD_REGRESSION")=="1";
+    static bool RescueRecordedPlay => EarnedRescue&&Environment.GetEnvironmentVariable("GODSPVZ_RESCUE_RECORDED_PLAY")=="1";
     static readonly Dictionary<int,PlantHudTrack> plantHudTracks=new Dictionary<int,PlantHudTrack>();
     static readonly HashSet<int> plantHudRetired=new HashSet<int>();
     static int plantHudBoardId;
@@ -356,7 +357,7 @@ public static partial class GodsPVZGameplayAuditR28
             }
         }
         if(!Bool(b,"gameStart"))return;
-        if(PlantHudRegression)ObservePlantHudRegression(b);
+        if(PlantHudRegression||RescueRecordedPlay)ObservePlantHudRegression(b);
         if(SupportCampaign)ObserveCampaignOwnSkills();
         if(!report.board_started){report.board_started=true;report.board_start_time=Time.time;Event("REAL_BOARD_STARTED",Instance(b),0,0,"level="+F(b,"level")+" challenge="+F(b,"challengeType"));
             if(SupportCampaignLongRoad)ObserveLongRoadStart(b);
@@ -725,6 +726,26 @@ public static partial class GodsPVZGameplayAuditR28
                     target=rainLockedSniperTarget;
                 else rainLockedSniperTarget=target;
                 if(target!=null&&!RainSniperAim(skillOwner,target,campaignAimAdjustments,out aimPoint))target=null;
+            }
+            if(rescueTrack&&target!=null&&target.GetType().Name=="Device") {
+                if(!skillAimMoveRequested) {
+                    Request(aimPoint,"move the native reticle to the rescue gift",click:false);
+                    skillAimMoveRequested=true;
+                    return true;
+                }
+                var underGiftRay=Call(mouse,"GetZombieUnderMouse",0) as MonoBehaviour;
+                rescueGiftProbeAttempt=report.battle_attempts;
+                bool guard=Live(underGiftRay);
+                Event("RESCUE_GIFT_SNIPER_PROBE",Instance(skillOwner),Instance(underGiftRay),Instance(target),
+                    "gift_hp="+F(target,"healthPoint")+" guard_risk="+guard+" screen="+Input.mousePosition);
+                Screenshot(guard?"rescue-gift-ray-guard":"rescue-gift-before-sniper");
+                if(guard)Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel gift reticle over a zombie",mouseButton:1);
+                else {
+                    TrackCampaignShot(skillOwner,target);
+                    campaignAimClicks++;
+                    Request(Input.mousePosition,"use native sniper skill on the rescue gift",keepCursor:true);
+                }
+                return true;
             }
             if(rescueTrack&&target!=null) {
                 // Compute a fresh point for the next input, not the previous frame's mouse position.

@@ -18,6 +18,9 @@ name: Startup R28 plant and zombie special functions - scoped real Unity
       desktop_menu:
         type: boolean
         default: false
+      rescue_recorded_play:
+        type: boolean
+        default: false
       plant_hud_regression:
         type: boolean
         default: false
@@ -412,7 +415,7 @@ jobs:
               DESKTOP_DLL="$(python3 scripts/actions/trace_startup_r28_sniper_dispatch.py --project "$PROJECT" --evidence "$OUT/evidence")"
             else
               DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_grid_device_occupancy.py --project "$PROJECT" --evidence "$OUT/evidence")"
-              if [ '${{ inputs.plant_hud_regression }}' = true ]; then
+              if [ '${{ inputs.plant_hud_regression || inputs.rescue_recorded_play }}' = true ]; then
                 DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_plant_death_hud.py --project "$PROJECT" --evidence "$OUT/evidence")"
               fi
             fi
@@ -487,7 +490,8 @@ jobs:
         GODSPVZ_POSTPLAY_ROUTE: ${{ inputs.desktop_followup && 'desktop_followup' || 'desktop_reload_save' }}
         GODSPVZ_MENU_CASES: ${{ inputs.cases }}
         GODSPVZ_RECORD_SNIPER: ${{ inputs.cases == 'natural_campaign_earned_rescue' && '1' || '0' }}
-        GODSPVZ_PLANT_HUD_REGRESSION: ${{ inputs.plant_hud_regression && '1' || '0' }}
+        GODSPVZ_RESCUE_RECORDED_PLAY: ${{ inputs.rescue_recorded_play && '1' || '0' }}
+      GODSPVZ_PLANT_HUD_REGRESSION: ${{ inputs.plant_hud_regression && '1' || '0' }}
         LIBGL_ALWAYS_SOFTWARE: '1'
       run: |
         set -euo pipefail

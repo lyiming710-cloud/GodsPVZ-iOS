@@ -1,0 +1,17 @@
+name: R28 Rescue 1 recorded gameplay
+'on':
+  push:
+    branches: [verify/dot-r28-rescue-recorded-20261205]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recorded_rescue:
+    uses: ./.github/workflows/startup-r28-special-functions.yml
+    with:
+      cases: natural_campaign_earned_rescue
+      desktop_ui: true
+      desktop_play: true
+      rescue_recorded_play: true
+    secrets: inherit

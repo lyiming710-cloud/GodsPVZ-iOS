@@ -305,6 +305,11 @@ public static partial class GodsPVZGameplayAuditR28
             !All("Zombie").Any(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&Int(z,"gridX")<=2);
     }
 
+    static int rescueGiftProbeAttempt;
+    static string lastGiftMortarGate;
+    static MonoBehaviour RescueGift() => All("Device").FirstOrDefault(q=>Int(q,"ID")==3&&q.gameObject.activeInHierarchy&&
+        Convert.ToSingle(Read(q,"healthPoint"))>0f);
+
     static MonoBehaviour CampaignSkillTarget(Component plant,out Vector2 point)
     {
         point=Vector2.zero;
@@ -319,7 +324,8 @@ public static partial class GodsPVZGameplayAuditR28
                     (heldBuckets.Length==0||Int(z,"ID")!=10&&
                         (!Bool(z,"isStant")||Int(z,"ID")==6)&&
                         (Int(z,"ID")==6||RainPosition(z).x<=-145f||RainHouseEta(z)<=17f)))
-                .OrderBy(z=>RainPosition(z).x<=-435f&&!Bool(z,"isStant")?0:
+                .OrderBy(z=>RescueRecordedPlay&&Int(z,"ID")==4&&RainHouseEta(z)<=24f?-1:
+                    RainPosition(z).x<=-435f&&!Bool(z,"isStant")?0:
                     Int(plant,"ID")==0&&Int(z,"ID")==6?1:Int(z,"ID")==1?2:3)
                 .ThenBy(RainHouseEta).ToArray();
         }
@@ -363,16 +369,22 @@ public static partial class GodsPVZGameplayAuditR28
                 .ThenByDescending(z=>forecasts.Count(other=>Vector2.Distance(other.Position,z.Position)<=105f&&RainHouseEta(other.Zombie)<=16f))
                 .ThenBy(z=>RainHouseEta(z.Zombie)).ToArray();
 
-            if(EarnedRescue && videoOpeningAttempt==report.battle_attempts &&
-                !All("Zombie").Any(VideoUpperSentry) && !forecasts.Any(z=>RainHouseEta(z.Zombie)<8f)) {
-                var gift=All("Device").FirstOrDefault(q=>Int(q,"ID")==3&&q.gameObject.activeInHierarchy&&
-                    Convert.ToSingle(Read(q,"healthPoint"))>0f);
+            if(EarnedRescue && videoOpeningAttempt==report.battle_attempts && !All("Zombie").Any(VideoUpperSentry)) {
+                var gift=RescueGift();
                 if(gift!=null) {
                     var center=gift.transform.position;
                     var giftAim=(Vector3)Call(range,"RestraintTargetPosition",center);
-                    if(Vector2.Distance(giftAim,center)<=2f&&
-                        !heldBuckets.Any(z=>Vector2.Distance(RainPosition(z),giftAim)<110f)&&ScreenPoint(giftAim,out point))
-                        return gift;
+                    float clamp=Vector2.Distance(giftAim,center);
+                    float guard=heldBuckets.Select(z=>Vector2.Distance(RainPosition(z),giftAim)).DefaultIfEmpty(9999f).Min();
+                    float eta=forecasts.Select(z=>RainHouseEta(z.Zombie)).DefaultIfEmpty(9999f).Min();
+                    bool visible=ScreenPoint(giftAim,out point);
+                    string gate="attempt="+report.battle_attempts+" range="+(clamp<=2f)+" guard="+(guard<110f)+" urgent="+(eta<8f)+" visible="+visible;
+                    if(RescueRecordedPlay&&gate!=lastGiftMortarGate) {
+                        lastGiftMortarGate=gate;
+                        Event("RESCUE_GIFT_MORTAR_GATE",Instance(plant),Instance(plant),Instance(gift),
+                            gate+" clamp="+clamp+" guard_distance="+guard+" eta="+eta+" hp="+F(gift,"healthPoint"));
+                    }
+                    if(clamp<=2f&&guard>=110f&&eta>=8f&&visible)return gift;
                 }
             }
             foreach(var forecast in forecasts) {
@@ -384,6 +396,12 @@ public static partial class GodsPVZGameplayAuditR28
             return null;
         }
 
+        if(RescueRecordedPlay&&Int(plant,"ID")==0&&videoOpeningAttempt==report.battle_attempts&&
+            rescueGiftProbeAttempt!=report.battle_attempts&&!All("Zombie").Any(VideoUpperSentry)&&
+            !enemies.Any(z=>RainHouseEta(z)<14f)) {
+            var gift=RescueGift();
+            if(gift!=null&&ScreenPoint(gift.transform.position+new Vector3(0,22f,0),out point))return gift;
+        }
         var skill=Read(plant,"skill");
         int row=Int(plant,"GridY");
         bool full=Int(skill,"chargedLayer")>=Int(skill,"maxChargedLayer");
@@ -491,6 +509,12 @@ public static partial class GodsPVZGameplayAuditR28
                 rainConfirmedHits++;
                 Event("RAIN_SNIPER_CONFIRMED_HIT",shot.PlantInstance,shot.Chosen,shot.TargetInstance,
                     "input="+shot.Sequence+" total="+rainConfirmedHits+" target_removed="+!Live(shot.Target));
+            }
+            if(RescueRecordedPlay&&shot.Target is Component gift&&gift.GetType().Name=="Device") {
+                Event("RESCUE_GIFT_SHOT_RESULT",shot.PlantInstance,shot.PlantInstance,shot.TargetInstance,
+                    "input="+shot.Sequence+" spent="+spent+" before="+shot.HealthBefore+
+                    " after="+(Live(gift)?F(gift,"healthPoint"):"removed"));
+                Screenshot("rescue-gift-after-shot");
             }
             campaignShots.RemoveAt(i);
         }
@@ -850,8 +874,8 @@ public static partial class GodsPVZGameplayAuditR28
             if(held.Length>0&&wave>=7&&plants.Any(p=>Int(p,"ID")==3)&&upper.Length==0) {
                 if(Buy(2,4,7,8))return true;
             }
-            if(held.Length>0)return false;
-            var immediate=enemies.Where(z=>!Bool(z,"isStant")&&RainPosition(z).x<-295f)
+            if(held.Length>0&&!RescueRecordedPlay)return false;
+            var immediate=enemies.Where(z=>!Bool(z,"isStant")&&(!RescueRecordedPlay||Int(z,"ID")!=10)&&RainPosition(z).x<-295f)
                 .Select(z=>new { Zombie=z, Eta=RainHouseEta(z), Pos=(Vector3)Call(z,"GetPredictedPosition",1.60f) })
                 .Where(z=>z.Eta<=12f).OrderBy(z=>z.Eta).ToArray();
             foreach(var target in immediate) {
@@ -859,7 +883,7 @@ public static partial class GodsPVZGameplayAuditR28
                           from col in Enumerable.Range(1,7)
                           let pos=(Vector3)Call(config,"GetGridCenterPosition",col,row)
                           let dist=Vector2.Distance(pos,target.Pos)
-                          where dist<=125f
+                          where dist<=125f && (!RescueRecordedPlay || !held.Any(z=>Vector2.Distance(RainPosition(z),pos)<245f))
                           orderby dist
                           select new {Row=row,Col=col};
                 foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col))return true;
