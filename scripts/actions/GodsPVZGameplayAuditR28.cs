@@ -287,7 +287,9 @@ public static partial class GodsPVZGameplayAuditR28
     sealed class PlantHudTrack {
         public MonoBehaviour plant;
         public GameObject hud;
+        public MonoBehaviour card;
         public int plantId, ownerId, hudId, row, col, retiredFrame=-1;
+        public bool cardCoolingSeen, cardReadySeen, cardReplanted;
         public bool confirmed;
     }
     static bool PlantHudRegression => EarnedRescue&&Environment.GetEnvironmentVariable("GODSPVZ_PLANT_HUD_REGRESSION")=="1";
@@ -307,8 +309,17 @@ public static partial class GodsPVZGameplayAuditR28
             if(!(Read(p,"UI_HP") is GameObject hud)||hud==null||!hud.activeInHierarchy||
                 !ReferenceEquals(Read(Read(p,"hpUIController"),"plant"),p))continue;
             if(type==0)plantHudLiveControl=true;
+            if(RescueRecordedPlay&&Read(p,"cardOnBank") is MonoBehaviour inUse) {
+                foreach(var retired in plantHudTracks.Values) {
+                    if(retired.plant!=null||retired.cardReplanted||!ReferenceEquals(retired.card,inUse))continue;
+                    retired.cardReplanted=true;
+                    Event("RESCUE_REPLANTED_FROM_RETURNED_CARD",owner,owner,Instance(inUse),
+                        "plant="+type+" previous="+retired.ownerId+" ready_seen="+retired.cardReadySeen+
+                        " row="+Int(p,"GridY")+" col="+Int(p,"GridX"));
+                }
+            }
             if(type!=1&&type!=2&&type!=4||plantHudTracks.ContainsKey(owner))continue;
-            var tracked=new PlantHudTrack {plant=p,hud=hud,plantId=type,ownerId=owner,hudId=hud.GetInstanceID(),
+            var tracked=new PlantHudTrack {plant=p,hud=hud,card=Read(p,"cardOnBank") as MonoBehaviour,plantId=type,ownerId=owner,hudId=hud.GetInstanceID(),
                 row=Int(p,"GridY"),col=Int(p,"GridX")};
             plantHudTracks.Add(owner,tracked);
             Event("PLANT_HUD_OWNED_AND_VISIBLE",owner,owner,tracked.hudId,
@@ -317,6 +328,23 @@ public static partial class GodsPVZGameplayAuditR28
         foreach(var v in plantHudTracks.Values) {
             // Unity's null semantics confirm destruction of actual scene objects.
             // Wait three rendered frames after owner removal for deferred destroy.
+            if(RescueRecordedPlay&&v.plant==null&&v.card!=null&&!v.cardReplanted) {
+                var face=Read(v.card,"cardFace") as Component;
+                bool visible=BankPoint(v.card,out _,out _)&&face!=null&&face.gameObject.activeInHierarchy;
+                int state=Int(v.card,"cardState");
+                string detail="plant="+v.plantId+" state="+state+" elapsed="+F(v.card,"alTime")+
+                    " cooldown="+F(v.card,"cdTime")+" face_visible="+visible;
+                if(!v.cardCoolingSeen&&state==0&&(v.retiredFrame<0||visible)) {
+                    v.cardCoolingSeen=visible;
+                    Event(visible?"RESCUE_RETURNED_CARD_COOLING_VISIBLE":"RESCUE_RETURNED_CARD_COOLING_HIDDEN",
+                        v.ownerId,v.ownerId,Instance(v.card),detail);
+                    if(visible)Screenshot("card-cooling-return-"+v.plantId);
+                }
+                if(!v.cardReadySeen&&visible&&state==2) {
+                    v.cardReadySeen=true;
+                    Event("RESCUE_RETURNED_CARD_READY",v.ownerId,v.ownerId,Instance(v.card),detail);
+                }
+            }
             if(v.confirmed||v.plant!=null)continue;
             if(v.retiredFrame<0)v.retiredFrame=Time.frameCount;
             if(v.hud!=null&&Time.frameCount-v.retiredFrame<3)continue;

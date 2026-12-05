@@ -872,7 +872,7 @@ public static partial class GodsPVZGameplayAuditR28
             if(videoOpeningAttempt!=report.battle_attempts&&held.Length>0) {
                 if(Buy(1,5,1,2))return true;
                 int mortarCol=report.battle_attempts>1?4:3;
-                int mortarRow=RescueRecordedPlay&&report.battle_attempts==1?4:3;
+                int mortarRow=3;
                 if(Buy(4,mortarRow,mortarCol,3,2,1)) {
                     Event("RESCUE_VIDEO_OPENING",Instance(board),0,0,
                         "manual mortar R"+mortarRow+"C"+mortarCol+"; sunflower R5C1; hold sniper until upper guards are dealt with");

@@ -417,6 +417,9 @@ jobs:
               DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_grid_device_occupancy.py --project "$PROJECT" --evidence "$OUT/evidence")"
               if [ '${{ inputs.plant_hud_regression || inputs.rescue_recorded_play }}' = true ]; then
                 DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_plant_death_hud.py --project "$PROJECT" --evidence "$OUT/evidence")"
+                if [ '${{ inputs.rescue_recorded_play }}' = true ]; then
+                  DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_card_death_refresh.py --project "$PROJECT" --evidence "$OUT/evidence")"
+                fi
               fi
             fi
           fi
