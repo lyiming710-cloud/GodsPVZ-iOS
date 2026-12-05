@@ -128,9 +128,9 @@ public static partial class GodsPVZGameplayAuditR28
         }
         return null;
     }
-    static void Request(Vector2 screen,string context,bool click=true,int mouseButton=0,int scroll=0,string text=null,bool skillKey=false,bool keepCursor=false) {
+    static void Request(Vector2 screen,string context,bool click=true,int mouseButton=0,int scroll=0,string text=null,bool skillKey=false,bool keepCursor=false,bool moveClick=false) {
         if(pending!=null)throw new InvalidOperationException("Input already pending");Vector2 desktop=Desktop(screen);if(screen.x<0||screen.y<0||screen.x>=Screen.width||screen.y>=Screen.height)throw new InvalidOperationException("Target outside rendered GameView: "+screen);
-        string kind=skillKey?"skill_key":text!=null?"type":scroll!=0?"scroll":click?"click":"move";
+        string kind=skillKey?"skill_key":text!=null?"type":scroll!=0?"scroll":moveClick?"move_click":click?"click":"move";
         pending=new InputRequest{sequence=++report.last_input_sequence,x=Mathf.RoundToInt(desktop.x),y=Mathf.RoundToInt(desktop.y),expected_screen_x=screen.x,expected_screen_y=screen.y,keep_cursor=keepCursor,context=context,kind=kind,mouse_button=mouseButton,scroll=scroll,text=text,frame=Time.frameCount,utc=DateTime.UtcNow.ToString("o")};
         pendingObservation=new InputObservation{sequence=pending.sequence,context=context,kind=pending.kind,mouse_button=mouseButton,wanted_x=screen.x,wanted_y=screen.y};pressedFrame=-1;File.WriteAllText(Path.Combine(Folder,"INPUT-REQUEST.json"),JsonUtility.ToJson(pending,true));Save();
     }
@@ -162,13 +162,13 @@ public static partial class GodsPVZGameplayAuditR28
         if(ack.phase=="pressed"&&pressedFrame>=0&&Time.frameCount>=pressedFrame+2)File.WriteAllText(Path.Combine(Folder,"INPUT-RELEASE-"+pending.sequence+".txt"),"Actual Unity mouse button observed for at least two frames\n");
         if(ack.phase!="complete")return true;
         // Wait for the real player loop to process release and its UI click.
-        if((pending.kind=="click"||pending.kind=="skill_key")&&pressedFrame>=0&&(Time.frameCount<pressedFrame+4||buttonDown))return true;
+        if((pending.kind=="click"||pending.kind=="move_click"||pending.kind=="skill_key")&&pressedFrame>=0&&(Time.frameCount<pressedFrame+4||buttonDown))return true;
         if(ack.exit_code!=0)throw new InvalidOperationException("OS input driver failed: "+ack.detail);
         pendingObservation.completed_frame=Time.frameCount;report.input_observations.Add(pendingObservation);
         if(pending.kind=="move"){
             if(pendingObservation.coordinate_match){report.os_input_calibrated=true;CheckNow("actual_unity_input_mouse_coordinates_match_os_move",true,"wanted="+pending.expected_screen_x+","+pending.expected_screen_y+" actual="+mouse);}
             else{Rect target=(Rect)view.GetType().GetProperty("targetInView",BF).GetValue(view,null);report.coordinate_correction_x+=(pending.expected_screen_x-mouse.x)*target.width/Screen.width;report.coordinate_correction_y-=(pending.expected_screen_y-mouse.y)*target.height/Screen.height;}
-        }else if(pending.kind=="click")CheckNow("os_click_observed_"+pending.sequence,pendingObservation.button_seen&&pendingObservation.coordinate_match,pending.context+" observed="+mouse+" button="+pendingObservation.button_seen);
+        }else if(pending.kind=="click"||pending.kind=="move_click")CheckNow("os_click_observed_"+pending.sequence,pendingObservation.button_seen&&pendingObservation.coordinate_match,pending.context+" observed="+mouse+" button="+pendingObservation.button_seen);
         pending=null;pendingObservation=null;return false;
     }
     static void Screenshot(string context) {string path=Path.Combine(Folder,"screens",Time.frameCount.ToString("D7")+"-"+context+".png");Directory.CreateDirectory(Path.GetDirectoryName(path));ScreenCapture.CaptureScreenshot(path);}
@@ -653,17 +653,24 @@ public static partial class GodsPVZGameplayAuditR28
         if(skillOwner!=null) {
             if(TrySniperEmptyControl(mouse,skillOwner))return true;
             bool rainSniper=(SupportCampaignRain||EarnedRescue)&&Int(skillOwner,"ID")==0;
-            if(rainSniper&&!RainCameraReady(skillOwner))return true;
+            bool rescueTrack=EarnedRescue&&rainSniper;
+            if(rainSniper&&!rescueTrack&&!RainCameraReady(skillOwner))return true;
             if(rainSniper&&TryRainEmptyControl(mouse,skillOwner))return true;
             if(!rainSniper&&(SniperWaitForCamera||(SupportCampaign&&!campaignVerifiedSkills.Contains(0)))&&
                 Int(skillOwner,"ID")==0&&SniperCameraInTransition(board))return true;
             var target=SkillTarget(skillOwner,out var aimPoint);
-            if(rainSniper) {
+            if(rainSniper&&!rescueTrack) {
                 if(Live(rainLockedSniperTarget)&&Bool(rainLockedSniperTarget,"isOnBoard")&&
                     !Bool(rainLockedSniperTarget,"isDying")&&!Bool(rainLockedSniperTarget,"isDied"))
                     target=rainLockedSniperTarget;
                 else rainLockedSniperTarget=target;
                 if(target!=null&&!RainSniperAim(skillOwner,target,campaignAimAdjustments,out aimPoint))target=null;
+            }
+            if(rescueTrack&&target!=null) {
+                // Compute a fresh point for the next input, not the previous frame's mouse position.
+                Vector3 predicted=(Vector3)Call(target,"GetPredictedPosition",.30f);
+                predicted.y+=Convert.ToSingle(Read(target,"fH"))*.30f;
+                if(!ScreenPoint(predicted,out aimPoint))target=null;
             }
             if(target==null||(CampaignCombat&&campaignAimClicks>=2)) {
                 if(!CampaignCombat)return false;
@@ -672,12 +679,12 @@ public static partial class GodsPVZGameplayAuditR28
                 Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel the reticle and resume attending the board",mouseButton:1);
                 return true;
             }
-            if(CampaignCombat&&!skillAimMoveRequested) {
+            if(CampaignCombat&&!rescueTrack&&!skillAimMoveRequested) {
                 Request(aimPoint,"move the actual reticle before committing the campaign shot",click:false);
                 skillAimMoveRequested=true;
                 return true;
             }
-            bool clickAtReticle=CampaignCombat&&Int(skillOwner,"ID")==0;
+            bool clickAtReticle=CampaignCombat&&!rescueTrack&&Int(skillOwner,"ID")==0;
             if(clickAtReticle) {
                 var underReticle=Call(mouse,"GetZombieUnderMouse",0) as MonoBehaviour;
                 if(EarnedRescue&&Live(underReticle)&&Bool(underReticle,"isOnBoard")&&
@@ -701,7 +708,13 @@ public static partial class GodsPVZGameplayAuditR28
                     StartSniperInput(skillOwner,target,underReticle);
                 }
             }
-            if(VisualCount("skill-aim")<2) {
+            if(rescueTrack) {
+                FlushSniperSample(force:true);
+                StartSniperInput(skillOwner,target,Call(mouse,"GetZombieUnderMouse",0) as Component);
+                Event("RESCUE_FRESH_AIM",Instance(skillOwner),Instance(skillOwner),Instance(target),
+                    "input="+(report.last_input_sequence+1)+" forecast="+aimPoint);
+            }
+            if(!rescueTrack&&VisualCount("skill-aim")<2) {
                 if(FollowupPlay&&!skillAimMoveRequested) {
                     Request(aimPoint,"move the visible skill reticle onto zombie "+Instance(target),click:false);
                     skillAimMoveRequested=true;
@@ -714,7 +727,7 @@ public static partial class GodsPVZGameplayAuditR28
             layersBeforeShot=Int(Read(skillOwner,"skill"),"chargedLayer");
             if(CampaignCombat){TrackCampaignShot(skillOwner,target);campaignAimClicks++;}
             TrackCampaignSkillEffect(skillOwner,target);
-            Request(aimPoint,"aim the charged plant skill at zombie "+aimedZombie+" row "+Int(target,"gridY"),keepCursor:clickAtReticle);
+            Request(aimPoint,"aim the charged plant skill at zombie "+aimedZombie+" row "+Int(target,"gridY"),keepCursor:clickAtReticle,moveClick:rescueTrack);
             return true;
         }
         if(CompletePlantHand(mouse)) {

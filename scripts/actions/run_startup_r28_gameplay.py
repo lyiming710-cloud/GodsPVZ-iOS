@@ -117,22 +117,25 @@ def main():
                     time.sleep(.1)
                     continue
                 if not request or request['sequence'] <= last_sequence:
-                    time.sleep(.1)
+                    time.sleep(.02 if env.get('GODSPVZ_RECORD_SNIPER') == '1' else .1)
                     continue
                 last_sequence = request['sequence']
-                assert request['kind'] in ('move', 'click', 'scroll', 'type', 'skill_key')
+                assert request['kind'] in ('move', 'click', 'move_click', 'scroll', 'type', 'skill_key')
                 assert 0 <= request['x'] < 1600 and 0 <= request['y'] < 1000
                 # A sniper click can use the physically aligned pointer. Sending a
                 # second move would round those same coordinates through GameView again.
-                if not request.get('keep_cursor', False):
+                if request['kind'] != 'move_click' and not request.get('keep_cursor', False):
                     xdo('mousemove', request['x'], request['y'])
-                if request['kind'] in ('click', 'skill_key'):
+                if request['kind'] in ('click', 'move_click', 'skill_key'):
                     if request['kind'] == 'skill_key':
                         down, up, control = 'keydown', 'keyup', 'f'
                     else:
                         down, up = 'mousedown', 'mouseup'
                         control = {0: 1, 1: 3}[request['mouse_button']]
-                    xdo(down, control)
+                    if request['kind'] == 'move_click':
+                        xdo('mousemove', request['x'], request['y'], down, control)
+                    else:
+                        xdo(down, control)
                     atomic_json(output / 'INPUT-ACK.json', dict(
                         sequence=last_sequence, phase='pressed', exit_code=0,
                         detail='XTest input held until actual Unity observes two frames'))

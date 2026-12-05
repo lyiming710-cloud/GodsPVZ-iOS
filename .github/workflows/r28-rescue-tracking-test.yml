@@ -1,0 +1,16 @@
+name: R-1 tracking and formation test
+'on':
+  push:
+    branches: [verify/dot-r28-rescue-tracking-20261205]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rescue:
+    uses: ./.github/workflows/startup-r28-special-functions.yml
+    with:
+      cases: natural_campaign_earned_rescue
+      desktop_ui: true
+      desktop_play: true
+    secrets: inherit

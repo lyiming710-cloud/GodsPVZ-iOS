@@ -293,7 +293,8 @@ public static partial class GodsPVZGameplayAuditR28
         var enemies=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
             ScreenPoint(z.transform.position,out _)).OrderByDescending(IsSupportReplayLaneThreat)
             .ThenBy(z=>z.transform.position.x).ToArray();
-        if(EarnedRescue)enemies=enemies.OrderBy(RainHouseEta).ToArray();
+        if(EarnedRescue)enemies=enemies.OrderBy(z=>RainHouseEta(z)<=7f?0:1)
+            .ThenBy(z=>Int(plant,"ID")==0&&Int(z,"ID")==1?0:1).ThenBy(RainHouseEta).ToArray();
         if(SupportCampaignSleet) {
             // Clear the approaching ice shooters before they can repeatedly freeze the field.
             enemies=enemies.OrderBy(z=>RainHouseEta(z)<=8f?0:Int(z,"ID")==7?1:2)
@@ -327,6 +328,9 @@ public static partial class GodsPVZGameplayAuditR28
             var forecasts=enemies.Select(z=>new {Zombie=z, Position=(Vector3)Call(z,"GetPredictedPosition",1.05f)})
                 .OrderByDescending(z=>IsSupportReplayLaneThreat(z.Zombie))
                 .ThenByDescending(z=>Int(z.Zombie,"gridX")<=2).ToArray();
+            if(EarnedRescue)forecasts=forecasts
+                .OrderByDescending(z=>forecasts.Count(other=>Vector2.Distance(other.Position,z.Position)<=145f&&RainHouseEta(other.Zombie)<=13f))
+                .ThenBy(z=>RainHouseEta(z.Zombie)).ToArray();
             foreach(var forecast in forecasts) {
                 var allowed=(Vector3)Call(range,"RestraintTargetPosition",forecast.Position);
                 if(Vector2.Distance(allowed,forecast.Position)>2f||!ScreenPoint(allowed,out point))continue;
@@ -748,9 +752,11 @@ public static partial class GodsPVZGameplayAuditR28
 
         if(EarnedRescue) {
             // Open with splash coverage so the first formation cannot overwhelm a forward sniper.
-            if(Buy(4,3,4,3,5,2)||Buy(4,2,4,3,5,2))return true;
-            if(Buy(0,4,2,3,1,4)||Buy(0,3,2,3,1))return true;
-            if(Buy(1,1,1,2)||Buy(1,2,1,2))return true;
+            int mortarLane=report.battle_attempts>1?3:2;
+            int sniperLane=report.battle_attempts>1?4:1;
+            if(Buy(4,mortarLane,2,3,4)||Buy(4,3,3,2))return true;
+            if(Buy(0,sniperLane,2,1,3)||Buy(0,4,2,1,3))return true;
+            if(Buy(1,5,1,2)||Buy(1,4,1,2))return true;
             foreach(int row in lanes) {
                 if(enemies.Any(z=>Int(z,"gridY")==row&&Int(z,"gridX")<=5)&&Buy(2,row,4,5,3,2))return true;
             }
