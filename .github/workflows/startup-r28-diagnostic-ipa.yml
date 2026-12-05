@@ -748,8 +748,14 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        X="${{ runner.temp }}/build/xcode"
-        LOG="${{ runner.temp }}/build/xcodebuild.log"
+        # Preserve the receipt-bound export for package verification.
+        # Xcode and IL2CPP are allowed to write into a byte-verified work copy only.
+        EXPORT="$RUNNER_TEMP/build/xcode"
+        X="$RUNNER_TEMP/build/xcode-workcopy"
+        LOG="$RUNNER_TEMP/build/xcodebuild.log"
+        test ! -e "$X"
+        ditto "$EXPORT" "$X"
+        python3 scripts/actions/startup_r28_export_binding.py --xcode-dir "$X"
         echo "=== Building Xcode Project with Apple Clang (fixed R28 diagnostic input) ==="
         xcodebuild \
           -project "$X/Unity-iPhone.xcodeproj" \
