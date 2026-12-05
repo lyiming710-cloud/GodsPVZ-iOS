@@ -309,6 +309,15 @@ public static partial class GodsPVZGameplayAuditR28
     static float rescueGiftShotAt = -100f;
     static bool RescueHouseEmergency(MonoBehaviour z) =>
         !Bool(z,"isStant")&&(RainPosition(z).x<=-560f||RainHouseEta(z)<=8f);
+    static int CurrentRescueWave() => Int(Read(Find("Board"),"enemyManager"),"theWave");
+    static bool RescueFifthLaneRunner(Component z) => Int(z,"ID")==1&&Int(z,"gridY")==5&&
+        !Bool(z,"isStant")&&(RainPosition(z).x<=65f||RainHouseEta(z)<=19f);
+
+    // Include the native launch animation before the 1.05-second flight.
+    // The prior recording had six to eight frames from click to projectile.
+    static Vector3 RescueMortarForecast(Component z) =>
+        (Vector3)Call(z,"GetPredictedPosition",RescueRecordedPlay?1.90f:1.05f);
+
     static string lastGiftMortarGate;
     static MonoBehaviour RescueGift() => All("Device").FirstOrDefault(q=>Int(q,"ID")==3&&q.gameObject.activeInHierarchy&&
         Convert.ToSingle(Read(q,"healthPoint"))>0f);
@@ -320,16 +329,20 @@ public static partial class GodsPVZGameplayAuditR28
             ScreenPoint(z.transform.position,out _)).OrderByDescending(IsSupportReplayLaneThreat)
             .ThenBy(z=>z.transform.position.x).ToArray();
         var heldBuckets=EarnedRescue?All("Zombie").Where(WaitingRescueBucket).ToArray():Array.Empty<MonoBehaviour>();
+        int wave=RescueRecordedPlay?CurrentRescueWave():-1;
+        bool rescueSniper=RescueRecordedPlay&&Int(plant,"ID")==0;
         if(EarnedRescue) {
             // ID 10 is Armored Flag, not the wave bucket (ID 4). Even a walking
             // Armored Flag can wake the other sentries if hit and not killed.
             enemies=enemies.Where(z=>!heldBuckets.Contains(z)&&
                     (heldBuckets.Length==0||Int(z,"ID")!=10&&
                         (!Bool(z,"isStant")||Int(z,"ID")==6)&&
-                        (Int(z,"ID")==6||RainPosition(z).x<=-145f||RainHouseEta(z)<=17f)))
+                        (Int(z,"ID")==6||RainPosition(z).x<=-145f||RainHouseEta(z)<=17f||
+                            rescueSniper&&wave>=9&&RescueFifthLaneRunner(z))))
                 // First protect the actual home edge. A farther bucket must not override
                 // a roadblock or any other unit on the last tile.
-                .OrderBy(z=>RescueRecordedPlay&&RescueHouseEmergency(z)?-2:
+                .OrderBy(z=>rescueSniper&&wave>=9&&RescueFifthLaneRunner(z)?-3:
+                    RescueRecordedPlay&&RescueHouseEmergency(z)?-2:
                     RainPosition(z).x<=-435f&&!Bool(z,"isStant")?0:
                     RescueRecordedPlay&&Int(z,"ID")==4&&RainHouseEta(z)<=24f?1:
                     Int(plant,"ID")==0&&Int(z,"ID")==6?2:Int(z,"ID")==1?3:4)
@@ -367,11 +380,12 @@ public static partial class GodsPVZGameplayAuditR28
             if(VideoCherryWindow())return null;
             // The original flight time is 1.05 seconds and its aim is clamped to range 1.
             var range=Call(Read(plant,"attackRangeUIController"),"GetAttackRange",1);
-            var forecasts=enemies.Select(z=>new {Zombie=z, Position=(Vector3)Call(z,"GetPredictedPosition",1.05f)})
+            var forecasts=enemies.Select(z=>new {Zombie=z, Position=RescueMortarForecast(z)})
                 .OrderByDescending(z=>IsSupportReplayLaneThreat(z.Zombie))
                 .ThenByDescending(z=>Int(z.Zombie,"gridX")<=2).ToArray();
             if(EarnedRescue)forecasts=forecasts
                 .OrderByDescending(z=>RainHouseEta(z.Zombie)<=10f)
+                .ThenByDescending(z=>RescueRecordedPlay&&wave<=2&&Int(z.Zombie,"gridY")==2&&Int(z.Zombie,"ID")==2)
                 .ThenByDescending(z=>forecasts.Count(other=>Vector2.Distance(other.Position,z.Position)<=105f&&RainHouseEta(other.Zombie)<=16f))
                 .ThenBy(z=>RainHouseEta(z.Zombie)).ToArray();
 
@@ -402,7 +416,7 @@ public static partial class GodsPVZGameplayAuditR28
             return null;
         }
 
-        if(RescueRecordedPlay&&Int(plant,"ID")==0&&videoOpeningAttempt==report.battle_attempts&&
+        if(rescueSniper&&wave<8&&videoOpeningAttempt==report.battle_attempts&&
             rescueGiftProbeAttempt!=report.battle_attempts&&!All("Zombie").Any(VideoUpperSentry)&&
             Time.time-rescueGiftShotAt>1.6f&&
             !enemies.Any(z=>RescueHouseEmergency(z)||RainHouseEta(z)<(rescueGiftDamagedAttempt==report.battle_attempts?9f:14f))) {
@@ -413,7 +427,11 @@ public static partial class GodsPVZGameplayAuditR28
         int row=Int(plant,"GridY");
         bool full=Int(skill,"chargedLayer")>=Int(skill,"maxChargedLayer");
         foreach(var target in enemies) {
-            if(Int(plant,"ID")==0&&!full&&Int(target,"gridY")==row&&Int(target,"gridX")>4&&
+            bool fifthLaneRunner=rescueSniper&&wave>=9&&RescueFifthLaneRunner(target);
+            // Preserve one charge from wave 8 on unless another lane is about to fall.
+            if(rescueSniper&&wave>=8&&wave<=9&&Int(skill,"chargedLayer")<=1&&
+                !fifthLaneRunner&&RainHouseEta(target)>3.5f)continue;
+            if(Int(plant,"ID")==0&&!fifthLaneRunner&&!full&&Int(target,"gridY")==row&&Int(target,"gridX")>4&&
                 !IsSupportReplayLaneThreat(target)&&(!SupportCampaignRain||RainHouseEta(target)>6f))continue;
             var aim=target.transform.position;
             aim.x=Convert.ToSingle(Read(target,"fX"));
@@ -870,14 +888,17 @@ public static partial class GodsPVZGameplayAuditR28
                 return true;
             }
             if(!urgentOnly&&videoOpeningAttempt!=report.battle_attempts&&held.Length>0) {
-                if(Buy(1,5,1,2))return true;
-                int mortarCol=report.battle_attempts>1?4:3;
+                if(!RescueRecordedPlay&&Buy(1,5,1,2))return true;
+                int mortarCol=RescueRecordedPlay?4:(report.battle_attempts>1?4:3);
                 int mortarRow=3;
                 if(Buy(4,mortarRow,mortarCol,3,2,1)) {
                     Event("RESCUE_VIDEO_OPENING",Instance(board),0,0,
-                        "manual mortar R"+mortarRow+"C"+mortarCol+"; sunflower R5C1; hold sniper until upper guards are dealt with");
+                        "manual mortar R"+mortarRow+"C"+mortarCol+"; hold sniper until upper guards are dealt with");
                     return true;
                 }
+                // When affordable, plant the mortar before tending the sunflower so
+                // its emergence and the first three shots have more time.
+                if(RescueRecordedPlay&&Buy(1,5,1,2))return true;
                 return false;
             }
 

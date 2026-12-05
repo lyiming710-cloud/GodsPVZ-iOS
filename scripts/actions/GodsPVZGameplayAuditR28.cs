@@ -797,7 +797,7 @@ public static partial class GodsPVZGameplayAuditR28
             if(rescueMortar) {
                 var range=Call(Read(skillOwner,"attackRangeUIController"),"GetAttackRange",1);
                 Vector3 ideal=target.GetType().Name=="Device"?target.transform.position:
-                    (Vector3)Call(target,"GetPredictedPosition",1.05f);
+                    RescueMortarForecast(target);
                 Vector3 desired=(Vector3)Call(range,"RestraintTargetPosition",ideal);
                 Vector3 nativePointer=(Vector3)Read(mouse,"mouseWorldPosition");
                 Vector3 current=(Vector3)Call(range,"RestraintTargetPosition",nativePointer);
@@ -845,6 +845,10 @@ public static partial class GodsPVZGameplayAuditR28
                 StartSniperInput(skillOwner,target,Call(mouse,"GetZombieUnderMouse",0) as Component);
                 Event("RESCUE_FRESH_AIM",Instance(skillOwner),Instance(skillOwner),Instance(target),
                     "input="+(report.last_input_sequence+1)+" forecast="+aimPoint);
+                if(RescueRecordedPlay&&CurrentRescueWave()>=9&&RescueFifthLaneRunner(target))
+                    Event("RESCUE_R5_RUNNER_SNIPER",Instance(skillOwner),Instance(skillOwner),Instance(target),
+                        "input="+(report.last_input_sequence+1)+" wave="+CurrentRescueWave()+
+                        " eta="+RainHouseEta(target)+" hp="+F(target,"healthPoint"));
             }
             if(!rescueTrack&&VisualCount("skill-aim")<2) {
                 if(FollowupPlay&&!skillAimMoveRequested) {
@@ -898,6 +902,8 @@ public static partial class GodsPVZGameplayAuditR28
             ?plants.Where(p=>CampaignSkillAvailable(p)&&CampaignWantsSkill(p))
                 .OrderByDescending(p=>SupportCampaignSleet?Int(p,"ID")==0:SupportCampaignRain?Int(p,"ID")==SwordSupportId:
                     SupportCampaign&&AuditedOwnPlantIds.Contains(Int(p,"ID"))&&!campaignVerifiedSkills.Contains(Int(p,"ID")))
+                .ThenByDescending(p=>RescueRecordedPlay&&Int(p,"ID")==0&&CurrentRescueWave()>=9&&
+                    All("Zombie").Any(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&RescueFifthLaneRunner(z)))
                 .ThenByDescending(p=>Bool(Read(p,"skill"),"needManualSeek")).FirstOrDefault()
             :plants.FirstOrDefault(p=>(!FollowupPlay||Int(p,"ID")==0)&&Int(Read(p,"skill"),"chargedLayer")>0&&
                 !Bool(p,"skillOngoing")&&SkillTarget(p,out _)!=null);
