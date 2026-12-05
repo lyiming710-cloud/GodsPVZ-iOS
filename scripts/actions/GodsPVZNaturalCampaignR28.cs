@@ -288,6 +288,7 @@ public static partial class GodsPVZGameplayAuditR28
         if(SupportCampaignWithCherry&&Int(plant,"ID")==2)return false;
         if(Bool(Read(plant,"skill"),"needManualSeek"))return CampaignSkillTarget(plant,out _)!=null;
         if(Int(plant,"ID")!=1)return CampaignSkillTarget(plant,out _)!=null;
+        if(EarnedRescue && All("Zombie").Any(WaitingRescueBucket)) return Int(Read(Find("Board"),"sunManager"),"sunPoint")<1600;
         return Int(Read(Find("Board"),"sunManager"),"sunPoint")<900&&
             !All("Zombie").Any(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&Int(z,"gridX")<=2);
     }
@@ -299,11 +300,18 @@ public static partial class GodsPVZGameplayAuditR28
             ScreenPoint(z.transform.position,out _)).OrderByDescending(IsSupportReplayLaneThreat)
             .ThenBy(z=>z.transform.position.x).ToArray();
         var heldBuckets=EarnedRescue?All("Zombie").Where(WaitingRescueBucket).ToArray():Array.Empty<MonoBehaviour>();
-        if(EarnedRescue)enemies=enemies.Where(z=>!heldBuckets.Contains(z)&&
-                (heldBuckets.Length==0||!Bool(z,"isStant")&&
-                    (RainPosition(z).x<=-180f||RainHouseEta(z)<=9f)))
-            .OrderBy(z=>RainHouseEta(z)<=7f?0:1).ThenBy(z=>RainPosition(z).x<=-390f?0:1)
-            .ThenBy(z=>Int(plant,"ID")==0&&Int(z,"ID")==1?0:1).ThenBy(RainHouseEta).ToArray();
+        if(EarnedRescue) {
+            // ID 10 is Armored Flag, not the wave bucket (ID 4). Even a walking
+            // Armored Flag can wake the other sentries if hit and not killed.
+            enemies=enemies.Where(z=>!heldBuckets.Contains(z)&&
+                    (heldBuckets.Length==0||Int(z,"ID")!=10&&
+                        (!Bool(z,"isStant")||Int(z,"ID")==6)&&
+                        (Int(z,"ID")==6||RainPosition(z).x<=-145f||RainHouseEta(z)<=17f)))
+                .OrderBy(z=>RainPosition(z).x<=-435f&&!Bool(z,"isStant")?0:
+                    Int(plant,"ID")==0&&Int(z,"ID")==6?1:Int(z,"ID")==1?2:3)
+                .ThenBy(RainHouseEta).ToArray();
+        }
+
         if(SupportCampaignSleet) {
             // Clear the approaching ice shooters before they can repeatedly freeze the field.
             enemies=enemies.OrderBy(z=>RainHouseEta(z)<=8f?0:Int(z,"ID")==7?1:2)
@@ -769,60 +777,38 @@ public static partial class GodsPVZGameplayAuditR28
                     "count="+held.Length+" lanes="+String.Join(",",held.Select(z=>Int(z,"gridY")).Distinct()));
             }
             if(held.Length>0) {
-                if(Buy(1,5,1,2)||Buy(1,4,1,2))return true;
-                // Every row can contain a parked bucket. Do not use that as a veto:
-                // let advancing units move ahead of the formation, then defend the rear.
-                var moving=enemies.Where(z=>!held.Contains(z)&&!Bool(z,"isStant"))
-                    .Select(z=>new { Zombie=z, Pos=RainPosition(z), Eta=RainHouseEta(z),
-                        Forecast=(Vector3)Call(z,"GetPredictedPosition",2.2f) })
-                    .OrderBy(z=>z.Eta).ThenBy(z=>z.Pos.x).ToArray();
-                var config=Read(board,"boardConfig");
-                Vector3 Cell(int row,int col)=>(Vector3)Call(config,"GetGridCenterPosition",col,row);
-                bool FarFromHeld(Vector2 pos,float margin)=>held.All(z=>Vector2.Distance(RainPosition(z),pos)>=margin);
-                // Cherry Blaster's follow-up can hit beyond its visible opening blast.
-                // Do not plant it while the formation is still parked.
-                foreach(var target in moving.Where(z=>z.Pos.x<=-105f||z.Eta<=22f)) {
-                    Vector3 ahead=(Vector3)Call(target.Zombie,"GetPredictedPosition",5f);
-                    int finalRow=0;
-                    if(Read(target.Zombie,"path") is System.Collections.IList nodes) foreach(var node in nodes) {
-                        int y=Int(node,"gridY");
-                        if(Int(node,"gridX")==0&&y>=1&&y<=5){finalRow=y;break;}
-                    }
-                    var interceptRows=Enumerable.Range(1,5)
-                        .OrderBy(y=>y==finalRow?0:1).ThenBy(y=>Mathf.Abs(Cell(y,1).y-ahead.y));
-                    foreach(int row in interceptRows) {
-                        // The isolated front bucket in row 4 was reached by normal sniper fire;
-                        // row 2 at column 1 had enough separation in the recorded opener.
-                        float gunX=Cell(row,1).x;
-                        if(held.Any(z=>Int(z,"gridY")==row&&RainPosition(z).x-gunX<735f))continue;
-                        if(Buy(0,row,1)) {
-                            Event("RESCUE_REAR_INTERCEPT",Instance(board),0,Instance(target.Zombie),
-                                "plant=0 row="+row+" path_final_row="+finalRow+
-                                " x="+target.Pos.x+" eta="+target.Eta+" held="+held.Length);
-                            return true;
-                        }
-                    }
-                }
-                // Start the 15s emergence while the advancing enemy is still well outside the house.
-                // Manual shell targets remain limited to impact areas without parked buckets.
-                var cover=moving.FirstOrDefault(z=>z.Pos.x<=-130f&&FarFromHeld(z.Forecast,300f));
-                if(cover!=null&&FarFromHeld(Cell(3,1),420f)&&Buy(4,3,1)) {
-                    Event("RESCUE_REAR_INTERCEPT",Instance(board),0,Instance(cover.Zombie),
-                        "plant=4 row=3 early_emergence=true x="+cover.Pos.x+" eta="+cover.Eta+" held="+held.Length);
+                // Original route: pea shooters regroup on R3/R5 at 50s;
+                // the two upper Armored Flag + Flag pairs march straight at 70s.
+                // R3/R4/R5 sniper at opening can acquire R4C7 across rows.
+                int upper=report.battle_attempts>1?2:1;
+                if(Buy(4,3,1)) {
+                    Event("RESCUE_AUTHORED_DEPLOY",Instance(board),0,0,"mortar R3C1: pre-arm; use manual fire for path crossovers");
                     return true;
                 }
+                if(Buy(0,upper,1)) {
+                    Event("RESCUE_AUTHORED_DEPLOY",Instance(board),0,0,"sniper back upper row="+upper+"; prioritize living pea shooters and flag runners");
+                    return true;
+                }
+                if(Buy(1,2,1,2)||Buy(1,1,1,2)) return true;
                 return false;
             }
-            int mortarLane=report.battle_attempts>1?3:2;
-            int sniperLane=report.battle_attempts>1?4:1;
-            if(Buy(4,mortarLane,2,3,4)||Buy(4,3,3,2))return true;
-            if(Buy(0,sniperLane,2,1,3)||Buy(0,4,2,1,3))return true;
-            if(Buy(1,5,1,2)||Buy(1,4,1,2))return true;
-            foreach(int row in lanes) {
-                if(enemies.Any(z=>Int(z,"gridY")==row&&Int(z,"gridX")<=5)&&Buy(2,row,4,5,3,2))return true;
+            if(RescueRewardForEarned(board)&&Buy(3,4,3,4,5))return true;
+            var immediate=enemies.Where(z=>!Bool(z,"isStant")&&RainPosition(z).x<-355f)
+                .Select(z=>new { Zombie=z, Eta=RainHouseEta(z), Pos=(Vector3)Call(z,"GetPredictedPosition",1.2f) })
+                .Where(z=>z.Eta<=12f).OrderBy(z=>z.Eta).ToArray();
+            var config=Read(board,"boardConfig");
+            foreach(var target in immediate) {
+                var cells=from row in Enumerable.Range(1,5)
+                          from col in Enumerable.Range(1,5)
+                          let pos=(Vector3)Call(config,"GetGridCenterPosition",col,row)
+                          let dist=Vector2.Distance(pos,target.Pos)
+                          where dist<=110f
+                          orderby dist
+                          select new {Row=row,Col=col};
+                foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col))return true;
             }
+            if(Buy(4,3,1,2)||Buy(0,report.battle_attempts>1?2:1,1)||Buy(1,2,1,2)||Buy(1,1,1,2))return true;
 
-            if(RescueRewardForEarned(board)&&Buy(3,4,4,5,3))return true;
             return false;
         }
         if(SupportCampaignSleet) {
