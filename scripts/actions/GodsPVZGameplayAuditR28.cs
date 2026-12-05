@@ -793,6 +793,29 @@ public static partial class GodsPVZGameplayAuditR28
                 skillAimMoveRequested=true;
                 return true;
             }
+            bool rescueMortar=RescueRecordedPlay&&Int(skillOwner,"ID")==4;
+            if(rescueMortar) {
+                var range=Call(Read(skillOwner,"attackRangeUIController"),"GetAttackRange",1);
+                Vector3 ideal=target.GetType().Name=="Device"?target.transform.position:
+                    (Vector3)Call(target,"GetPredictedPosition",1.05f);
+                Vector3 desired=(Vector3)Call(range,"RestraintTargetPosition",ideal);
+                Vector3 nativePointer=(Vector3)Read(mouse,"mouseWorldPosition");
+                Vector3 current=(Vector3)Call(range,"RestraintTargetPosition",nativePointer);
+                bool pathSafe=!All("Zombie").Any(z=>WaitingRescueBucket(z)&&Vector2.Distance(RainPosition(z),current)<245f);
+                if(!pathSafe||Vector2.Distance(current,desired)>42f) {
+                    if(campaignAimAdjustments++<3) {
+                        Request(aimPoint,"align mortar reticle with the target lane",click:false);
+                    } else {
+                        rejectedSkillPlant=Instance(skillOwner);
+                        rejectedSkillUntil=Time.time+1f;
+                        Request(new Vector2(Screen.width*.5f,Screen.height*.5f),"cancel unconfirmed mortar aim",mouseButton:1);
+                    }
+                    return true;
+                }
+                aimPoint=Input.mousePosition;
+                Event("RESCUE_MORTAR_AIM_VERIFIED",Instance(skillOwner),Instance(skillOwner),Instance(target),
+                    "input="+(report.last_input_sequence+1)+" row="+Int(target,"gridY")+" impact="+current+" desired="+desired);
+            }
             bool clickAtReticle=CampaignCombat&&!rescueTrack&&Int(skillOwner,"ID")==0;
             if(clickAtReticle) {
                 var underReticle=Call(mouse,"GetZombieUnderMouse",0) as MonoBehaviour;
@@ -836,7 +859,7 @@ public static partial class GodsPVZGameplayAuditR28
             layersBeforeShot=Int(Read(skillOwner,"skill"),"chargedLayer");
             if(CampaignCombat){TrackCampaignShot(skillOwner,target);campaignAimClicks++;}
             TrackCampaignSkillEffect(skillOwner,target);
-            Request(aimPoint,"aim the charged plant skill at zombie "+aimedZombie+" row "+Int(target,"gridY"),keepCursor:clickAtReticle,moveClick:rescueTrack);
+            Request(aimPoint,"aim the charged plant skill at zombie "+aimedZombie+" row "+Int(target,"gridY"),keepCursor:clickAtReticle||rescueMortar,moveClick:rescueTrack);
             return true;
         }
         if(CompletePlantHand(mouse)) {
@@ -867,7 +890,7 @@ public static partial class GodsPVZGameplayAuditR28
         }
         previousSkillButtonPoint=null;
         if((SupportCampaignSleet||EarnedRescue)&&plants.GroupBy(p=>Int(p,"ID")).Any(g=>g.Count()>1))sleetDuplicateSamples++;
-        if((SupportCampaignRain||SupportCampaignSleet)&&BuyCampaignPlant(board,plants,urgentOnly:true))return true;
+        if((SupportCampaignRain||SupportCampaignSleet||RescueRecordedPlay)&&BuyCampaignPlant(board,plants,urgentOnly:true))return true;
         bool openingWithSupport=SupportCampaign&&report.battle_attempts>1&&!plants.Any(p=>Int(p,"ID")==SwordSupportId);
         if(CampaignCombat&&(CampaignLevel==3||SupportCampaignLongRoad||SupportCampaignQuickWin)&&!openingWithSupport&&!plants.Any(p=>Int(p,"ID")==0)&&
             BuyCampaignPlant(board,plants,sniperOnly:true))return true;

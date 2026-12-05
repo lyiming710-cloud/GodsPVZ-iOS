@@ -845,7 +845,7 @@ public static partial class GodsPVZGameplayAuditR28
                     "count="+held.Length+" upper="+upper.Length+" moving="+moving.Length);
             }
             var config=Read(board,"boardConfig");
-            if(videoOpeningAttempt!=report.battle_attempts&&moving.Length>0) {
+            if(!urgentOnly&&videoOpeningAttempt!=report.battle_attempts&&moving.Length>0) {
                 var predicted=moving.Select(z=>(Vector3)Call(z,"GetPredictedPosition",1.65f)).ToArray();
                 var cells=from col in Enumerable.Range(2,6)
                           where CampaignTargetCell(board,null,col,2,out _)
@@ -865,11 +865,11 @@ public static partial class GodsPVZGameplayAuditR28
                 }
             }
 
-            if(RescueRewardForEarned(board)&&Buy(3,4,6,5,4,3)) {
+            if(!urgentOnly&&RescueRewardForEarned(board)&&Buy(3,4,6,5,4,3)) {
                 Event("RESCUE_VIDEO_KNIGHT",Instance(board),0,0,"real reward card at wave="+wave);
                 return true;
             }
-            if(videoOpeningAttempt!=report.battle_attempts&&held.Length>0) {
+            if(!urgentOnly&&videoOpeningAttempt!=report.battle_attempts&&held.Length>0) {
                 if(Buy(1,5,1,2))return true;
                 int mortarCol=report.battle_attempts>1?4:3;
                 int mortarRow=3;
@@ -883,11 +883,13 @@ public static partial class GodsPVZGameplayAuditR28
 
             // Give the native cherry its fuse, then observe whether a follow-up is needed.
             if(videoOpeningAttempt==report.battle_attempts&&report.observed_game_seconds<videoOpeningAt+4f) return false;
-            if(held.Length<=7&&(upper.Length==0||held.Length==0)) {
-                if(Buy(0,1,2,1)||Buy(1,1,1,2))return true;
+            if(urgentOnly&&videoOpeningAttempt!=report.battle_attempts)return false;
+            if(!urgentOnly&&held.Length<=7&&(upper.Length==0||held.Length==0)) {
+                int sniperLane=RescueRecordedPlay&&report.battle_attempts==1?2:1;
+                if(Buy(0,sniperLane,2,1)||Buy(1,1,1,2))return true;
             }
-            if(Buy(4,3,3,2,4))return true;
-            if(held.Length>0&&wave>=7&&plants.Any(p=>Int(p,"ID")==3)&&upper.Length==0) {
+            if(!urgentOnly&&Buy(4,3,3,2,4))return true;
+            if(!urgentOnly&&!RescueRecordedPlay&&held.Length>0&&wave>=7&&plants.Any(p=>Int(p,"ID")==3)&&upper.Length==0) {
                 if(Buy(2,4,7,8))return true;
             }
             if(held.Length>0&&!RescueRecordedPlay)return false;
@@ -902,7 +904,27 @@ public static partial class GodsPVZGameplayAuditR28
                           where dist<=125f && (!RescueRecordedPlay || !held.Any(z=>Vector2.Distance(RainPosition(z),pos)<245f))
                           orderby dist
                           select new {Row=row,Col=col};
-                foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col))return true;
+                foreach(var cell in cells)if(Buy(2,cell.Row,cell.Col)) {
+                    if(RescueRecordedPlay)Event("RESCUE_HOME_CHERRY",Instance(board),0,Instance(target.Zombie),
+                        "wave="+wave+" eta="+target.Eta+" row="+cell.Row+" col="+cell.Col);
+                    return true;
+                }
+            }
+            if(!urgentOnly&&RescueRecordedPlay&&wave>=9&&held.Length>0&&allZombies.All(z=>Int(z,"ID")==10)&&
+                plants.Any(p=>Int(p,"ID")==3)&&upper.Length==0) {
+                // Stock CherryBlaster uses a 225-unit circle. Only attempt
+                // the compact back six with conservative center distance,
+                // and only at the same health/armor already killed up top.
+                Vector3 clusterCenter=(Vector3)Call(config,"GetGridCenterPosition",11,4);
+                var back=held.Where(z=>Int(z,"gridX")>=10).ToArray();
+                if(back.Length==6&&back.All(z=>Vector2.Distance(RainPosition(z),clusterCenter)<=200f&&
+                    Convert.ToSingle(Read(z,"healthPoint"))<=1350f&&
+                    Convert.ToSingle(Read(z,"armor1Point"))<=1100f&&
+                    Convert.ToSingle(Read(z,"armor2Point"))<=1100f)&&Buy(2,4,11)) {
+                    Event("RESCUE_REAR_CLUSTER_CHERRY",Instance(board),0,0,"wave="+wave+" six targets within 200 of R4C11");
+                    return true;
+                }
+                if(held.Any(z=>Int(z,"gridX")==7)&&Buy(2,4,7,8))return true;
             }
             return false;
         }
