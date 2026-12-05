@@ -305,7 +305,10 @@ public static partial class GodsPVZGameplayAuditR28
             !All("Zombie").Any(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&Int(z,"gridX")<=2);
     }
 
-    static int rescueGiftProbeAttempt;
+    static int rescueGiftProbeAttempt, rescueGiftDamagedAttempt;
+    static float rescueGiftShotAt = -100f;
+    static bool RescueHouseEmergency(MonoBehaviour z) =>
+        !Bool(z,"isStant")&&(RainPosition(z).x<=-560f||RainHouseEta(z)<=8f);
     static string lastGiftMortarGate;
     static MonoBehaviour RescueGift() => All("Device").FirstOrDefault(q=>Int(q,"ID")==3&&q.gameObject.activeInHierarchy&&
         Convert.ToSingle(Read(q,"healthPoint"))>0f);
@@ -324,9 +327,12 @@ public static partial class GodsPVZGameplayAuditR28
                     (heldBuckets.Length==0||Int(z,"ID")!=10&&
                         (!Bool(z,"isStant")||Int(z,"ID")==6)&&
                         (Int(z,"ID")==6||RainPosition(z).x<=-145f||RainHouseEta(z)<=17f)))
-                .OrderBy(z=>RescueRecordedPlay&&Int(z,"ID")==4&&RainHouseEta(z)<=24f?-1:
+                // First protect the actual home edge. A farther bucket must not override
+                // a roadblock or any other unit on the last tile.
+                .OrderBy(z=>RescueRecordedPlay&&RescueHouseEmergency(z)?-2:
                     RainPosition(z).x<=-435f&&!Bool(z,"isStant")?0:
-                    Int(plant,"ID")==0&&Int(z,"ID")==6?1:Int(z,"ID")==1?2:3)
+                    RescueRecordedPlay&&Int(z,"ID")==4&&RainHouseEta(z)<=24f?1:
+                    Int(plant,"ID")==0&&Int(z,"ID")==6?2:Int(z,"ID")==1?3:4)
                 .ThenBy(RainHouseEta).ToArray();
         }
 
@@ -398,7 +404,8 @@ public static partial class GodsPVZGameplayAuditR28
 
         if(RescueRecordedPlay&&Int(plant,"ID")==0&&videoOpeningAttempt==report.battle_attempts&&
             rescueGiftProbeAttempt!=report.battle_attempts&&!All("Zombie").Any(VideoUpperSentry)&&
-            !enemies.Any(z=>RainHouseEta(z)<14f)) {
+            Time.time-rescueGiftShotAt>1.6f&&
+            !enemies.Any(z=>RescueHouseEmergency(z)||RainHouseEta(z)<(rescueGiftDamagedAttempt==report.battle_attempts?9f:14f))) {
             var gift=RescueGift();
             if(gift!=null&&ScreenPoint(gift.transform.position+new Vector3(0,22f,0),out point))return gift;
         }
@@ -514,6 +521,14 @@ public static partial class GodsPVZGameplayAuditR28
                 Event("RESCUE_GIFT_SHOT_RESULT",shot.PlantInstance,shot.PlantInstance,shot.TargetInstance,
                     "input="+shot.Sequence+" spent="+spent+" before="+shot.HealthBefore+
                     " after="+(Live(gift)?F(gift,"healthPoint"):"removed"));
+                if(Int(shot.Plant,"ID")==0&&spent&&Live(gift)&&
+                    Convert.ToSingle(Read(gift,"healthPoint"))<shot.HealthBefore&&
+                    rescueGiftDamagedAttempt!=report.battle_attempts) {
+                    // Only an observed hit earns one follow-up attempt this battle.
+                    rescueGiftDamagedAttempt=report.battle_attempts;
+                    rescueGiftProbeAttempt=0;
+                    rescueGiftShotAt=Time.time;
+                }
                 Screenshot("rescue-gift-after-shot");
             }
             campaignShots.RemoveAt(i);
@@ -857,9 +872,10 @@ public static partial class GodsPVZGameplayAuditR28
             if(videoOpeningAttempt!=report.battle_attempts&&held.Length>0) {
                 if(Buy(1,5,1,2))return true;
                 int mortarCol=report.battle_attempts>1?4:3;
-                if(Buy(4,3,mortarCol,3,2,1)) {
+                int mortarRow=RescueRecordedPlay&&report.battle_attempts==1?4:3;
+                if(Buy(4,mortarRow,mortarCol,3,2,1)) {
                     Event("RESCUE_VIDEO_OPENING",Instance(board),0,0,
-                        "manual mortar R3C"+mortarCol+"; sunflower R5C1; hold sniper until upper guards are dealt with");
+                        "manual mortar R"+mortarRow+"C"+mortarCol+"; sunflower R5C1; hold sniper until upper guards are dealt with");
                     return true;
                 }
                 return false;
@@ -877,7 +893,7 @@ public static partial class GodsPVZGameplayAuditR28
             if(held.Length>0&&!RescueRecordedPlay)return false;
             var immediate=enemies.Where(z=>!Bool(z,"isStant")&&(!RescueRecordedPlay||Int(z,"ID")!=10)&&RainPosition(z).x<-295f)
                 .Select(z=>new { Zombie=z, Eta=RainHouseEta(z), Pos=(Vector3)Call(z,"GetPredictedPosition",1.60f) })
-                .Where(z=>z.Eta<=12f).OrderBy(z=>z.Eta).ToArray();
+                .Where(z=>z.Eta<=12f||(RescueRecordedPlay&&RescueHouseEmergency(z.Zombie))).OrderBy(z=>z.Eta).ToArray();
             foreach(var target in immediate) {
                 var cells=from row in Enumerable.Range(1,5)
                           from col in Enumerable.Range(1,7)
