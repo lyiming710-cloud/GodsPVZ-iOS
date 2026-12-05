@@ -277,6 +277,11 @@ public static partial class GodsPVZGameplayAuditR28
             (Instance(plant)!=rejectedSkillPlant||Time.time>=rejectedSkillUntil);
     }
 
+    static bool WaitingRescueBucket(Component zombie) =>
+        Int(zombie,"ID")==10&&Bool(zombie,"isOnBoard")&&!Bool(zombie,"isDying")&&!Bool(zombie,"isDied")&&
+        (Bool(zombie,"isStant")||Convert.ToSingle(Read(zombie,"waitingTime"))>2f);
+    static int lastRescueWaitingBuckets=-1;
+
     static bool CampaignWantsSkill(Component plant)
     {
         // Cherry Blaster's first skill fires through its normal attack sequence.
@@ -293,7 +298,8 @@ public static partial class GodsPVZGameplayAuditR28
         var enemies=All("Zombie").Where(z=>Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied")&&
             ScreenPoint(z.transform.position,out _)).OrderByDescending(IsSupportReplayLaneThreat)
             .ThenBy(z=>z.transform.position.x).ToArray();
-        if(EarnedRescue)enemies=enemies.OrderBy(z=>RainHouseEta(z)<=7f?0:1)
+        var heldBuckets=EarnedRescue?All("Zombie").Where(WaitingRescueBucket).ToArray():Array.Empty<MonoBehaviour>();
+        if(EarnedRescue)enemies=enemies.Where(z=>!heldBuckets.Contains(z)).OrderBy(z=>RainHouseEta(z)<=7f?0:1)
             .ThenBy(z=>Int(plant,"ID")==0&&Int(z,"ID")==1?0:1).ThenBy(RainHouseEta).ToArray();
         if(SupportCampaignSleet) {
             // Clear the approaching ice shooters before they can repeatedly freeze the field.
@@ -333,6 +339,7 @@ public static partial class GodsPVZGameplayAuditR28
                 .ThenBy(z=>RainHouseEta(z.Zombie)).ToArray();
             foreach(var forecast in forecasts) {
                 var allowed=(Vector3)Call(range,"RestraintTargetPosition",forecast.Position);
+                if(EarnedRescue&&heldBuckets.Any(z=>Vector2.Distance(RainPosition(z),allowed)<245f))continue;
                 if(Vector2.Distance(allowed,forecast.Position)>2f||!ScreenPoint(allowed,out point))continue;
                 return forecast.Zombie;
             }
@@ -751,7 +758,21 @@ public static partial class GodsPVZGameplayAuditR28
         }
 
         if(EarnedRescue) {
-            // Open with splash coverage so the first formation cannot overwhelm a forward sniper.
+            // The authored bucket formation waits until disturbed. Harvest sun and avoid waking it.
+            var held=All("Zombie").Where(WaitingRescueBucket).ToArray();
+            if(lastRescueWaitingBuckets!=held.Length) {
+                lastRescueWaitingBuckets=held.Length;
+                Event("RESCUE_WAITING_BUCKET_COUNT",Instance(board),0,0,
+                    "count="+held.Length+" lanes="+String.Join(",",held.Select(z=>Int(z,"gridY")).Distinct()));
+            }
+            if(held.Length>0) {
+                if(Buy(1,5,1,2)||Buy(1,4,1,2))return true;
+                // The ordinary shot can hit the waiting bucket even if the active skill is selective.
+                foreach(int row in lanes.Where(y=>!held.Any(z=>Int(z,"gridY")==y))) {
+                    if(enemies.Any(z=>Int(z,"gridY")==row&&RainHouseEta(z)<=11f)&&Buy(0,row,1,2,3))return true;
+                }
+                return false;
+            }
             int mortarLane=report.battle_attempts>1?3:2;
             int sniperLane=report.battle_attempts>1?4:1;
             if(Buy(4,mortarLane,2,3,4)||Buy(4,3,3,2))return true;
