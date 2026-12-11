@@ -529,6 +529,7 @@ public static partial class GodsPVZGameplayAuditR28
             GodsPVZAttackTraceR28.Begin(Folder,Expected);
         }
         LoadEarnedCampaignCheckpoint();
+        StageAlmanacFixture();
         EditorSceneManager.OpenScene("Assets/Scenes/MainMenu.unity",OpenSceneMode.Single);SessionState.SetBool(Active,true);SessionState.SetInt(Stage,0);SessionState.SetString(Start,DateTime.UtcNow.Ticks.ToString());SessionState.SetString(Next,DateTime.UtcNow.AddSeconds(8).Ticks.ToString());Attach();View();EditorApplication.isPlaying=true;
     }
     public static void Prepare() {if(Sha(Path.Combine(Application.dataPath,"Plugins/GodsPVZRuntime1.dll"))!=Expected)throw new InvalidOperationException("Wrong precompiled gameplay candidate");Debug.Log("GAMEPLAY_EDITOR_HELPER_PRECOMPILED_NO_GAME_EXECUTION");}

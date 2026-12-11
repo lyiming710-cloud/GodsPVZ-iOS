@@ -24,6 +24,9 @@ name: Startup R28 plant and zombie special functions - scoped real Unity
       plant_hud_regression:
         type: boolean
         default: false
+      almanac_regression:
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -406,7 +409,7 @@ jobs:
           python3 scripts/actions/restore_startup_r28_plant_stats.py --project "$PROJECT" --evidence "$OUT/evidence"
           python3 scripts/actions/restore_startup_r28_plant_parameters.py --project "$PROJECT" --evidence "$OUT/evidence"
           DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_pause_support.py --project "$PROJECT" --evidence "$OUT/evidence")"
-          if [[ "$GODSPVZ_MENU_CASES" = natural_campaign_* ]]; then
+          if [[ "$GODSPVZ_MENU_CASES" = natural_campaign_* || '${{ inputs.almanac_regression }}' = true ]]; then
             DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_skill_owner_death.py --project "$PROJECT" --evidence "$OUT/evidence")"
             DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_mortar_skill.py --project "$PROJECT" --evidence "$OUT/evidence")"
             DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_mouse_dispatch.py --project "$PROJECT" --evidence "$OUT/evidence")"
@@ -415,13 +418,17 @@ jobs:
               DESKTOP_DLL="$(python3 scripts/actions/trace_startup_r28_sniper_dispatch.py --project "$PROJECT" --evidence "$OUT/evidence")"
             else
               DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_grid_device_occupancy.py --project "$PROJECT" --evidence "$OUT/evidence")"
-              if [ '${{ inputs.plant_hud_regression || inputs.rescue_recorded_play }}' = true ]; then
+              if [ '${{ inputs.plant_hud_regression || inputs.rescue_recorded_play || inputs.almanac_regression }}' = true ]; then
                 DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_plant_death_hud.py --project "$PROJECT" --evidence "$OUT/evidence")"
-                if [ '${{ inputs.rescue_recorded_play }}' = true ]; then
+                if [ '${{ inputs.rescue_recorded_play || inputs.almanac_regression }}' = true ]; then
                   DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_card_death_refresh.py --project "$PROJECT" --evidence "$OUT/evidence")"
                 fi
               fi
             fi
+          fi
+          if [ '${{ inputs.almanac_regression }}' = true ]; then
+            DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_armor2_display.py --project "$PROJECT" --evidence "$OUT/evidence")"
+            DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_almanac_skill_display.py --project "$PROJECT" --evidence "$OUT/evidence")"
           fi
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
           cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZNaturalCampaignR28.cs scripts/actions/GodsPVZCampaignSupportR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZRescueAuditR28.cs scripts/actions/GodsPVZPauseSupportAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
@@ -495,6 +502,7 @@ jobs:
         GODSPVZ_RECORD_SNIPER: ${{ inputs.cases == 'natural_campaign_earned_rescue' && '1' || '0' }}
         GODSPVZ_RESCUE_RECORDED_PLAY: ${{ inputs.rescue_recorded_play && '1' || '0' }}
         GODSPVZ_PLANT_HUD_REGRESSION: ${{ inputs.plant_hud_regression && '1' || '0' }}
+        GODSPVZ_ALMANAC_FIXTURE: ${{ inputs.almanac_regression && format('{0}/scripts/actions/fixtures/r28-almanac/PlayerSaves.json', github.workspace) || '' }}
         LIBGL_ALWAYS_SOFTWARE: '1'
       run: |
         set -euo pipefail

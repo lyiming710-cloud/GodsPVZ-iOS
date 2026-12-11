@@ -1,0 +1,25 @@
+name: R28 almanac display regression
+on:
+  push:
+    branches: [fix/r28-almanac-regression-20261211]
+    paths:
+      - .github/workflows/r28-almanac-regression.yml
+      - .github/workflows/startup-r28-special-functions.yml
+      - scripts/actions/GodsPVZGameplayAuditR28.cs
+      - scripts/actions/GodsPVZMenuAuditR28.cs
+      - scripts/actions/restore_startup_r28_armor2_display.py
+      - scripts/actions/restore_startup_r28_almanac_skill_display.py
+      - scripts/actions/fixtures/r28-almanac/PlayerSaves.json
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  desktop:
+    uses: ./.github/workflows/startup-r28-special-functions.yml
+    with:
+      cases: r28_armor2_display,r28_skill_display
+      desktop_ui: true
+      desktop_menu: true
+      almanac_regression: true
+    secrets: inherit

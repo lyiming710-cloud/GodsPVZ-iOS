@@ -47,6 +47,17 @@ public static partial class GodsPVZGameplayAuditR28
     static IList MenuProfiles(object bundle) => (IList)Read(bundle,"saveList");
     static IList CurrentProfiles() => MenuProfiles(Read(MenuSaves(),"saveList"));
     static string MenuSavePath() => Path.Combine(Application.persistentDataPath,"PlayerSaves.json");
+
+    static void StageAlmanacFixture() {
+        string source=Environment.GetEnvironmentVariable("GODSPVZ_ALMANAC_FIXTURE");
+        if(String.IsNullOrEmpty(source))return;
+        if(Route!="desktop_menu"||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")
+            throw new InvalidOperationException("The almanac fixture requires an isolated Actions desktop menu");
+        if(Sha(source)!="9a3d19e0abfc6cdfba5dc51f5bf2332aa0d9febba3be16ddce256106affa8a78")
+            throw new InvalidOperationException("The almanac fixture does not match the PC test");
+        Directory.CreateDirectory(Application.persistentDataPath);
+        File.Copy(source,MenuSavePath());
+    }
     static IList DiskProfiles() => MenuProfiles(JsonUtility.FromJson(File.ReadAllText(MenuSavePath()),TypeNamed("SaveList")));
     static object NamedProfile(IList profiles,string name) =>
         profiles.Cast<object>().SingleOrDefault(s=>F(s,"playerName")==name);
@@ -197,6 +208,71 @@ public static partial class GodsPVZGameplayAuditR28
     static GameObject Selectable(object owner,string field) => GameObjectOf(Read(owner,field));
     static object Property(object owner,string name) => owner?.GetType().GetProperty(name)?.GetValue(owner,null);
     static string RenderedText(object owner,string field) => Property(Read(owner,field),"text") as string;
+
+    static void AddArmor2DisplayCase(List<MenuCase> plan) {
+        var steps=new List<Action>{Tap("AlmanacOnclick","MainUIController"),Tap("OpenZombieHome","AlmanacUIController")};
+        foreach(var row in new[]{(10,1,1100,30,110),(15,3,2200,40,400),(16,4,1440,30,120),(0,0,0,0,0)}) {
+            var (zombieId,armorType,hp,toughness,defense)=row;
+            steps.Add(()=>{
+                var zombie=All("Almanac_ZombieWindow").Single(z=>Int(z,"zombieID")==zombieId);
+                MenuPoint(Selectable(zombie,"button"),"inspect zombie "+zombieId);
+            });
+            steps.Add(Tap("CheckArmor2","Almanac_ZombieDetailPage"));
+            steps.Add(ObserveMenu("armor2-zombie-"+zombieId,()=>{
+                var page=Find("Almanac_ZombieDetailPage");
+                int actualType=Int(Read(page,"zombieInfo"),"armor2Type");
+                string health=RenderedText(page,"text_Armor2Hp");
+                string resist=RenderedText(page,"text_Armor2Toughness");
+                string protection=RenderedText(page,"text_Armor2Defense");
+                CheckNow("menu_armor2_zombie_"+zombieId,
+                    Int(page,"zombieID")==zombieId&&actualType==armorType&&Visible(Read(page,"armor2InfoPart"))&&
+                    health=="血量: "+hp&&resist=="韧度: "+toughness&&protection=="防御值: "+defense,
+                    "type="+actualType+" "+health+" / "+resist+" / "+protection);
+            }));
+        }
+        steps.Add(PathTap("/ZombieHome/Return"));
+        steps.Add(Tap("ReturnMain","AlmanacUIController"));
+        plan.Add(new MenuCase{Name="r28_armor2_display",Steps=steps.ToArray()});
+    }
+
+    static Action OpenAlmanacPlant(int id) => () => MenuPoint(AlmanacCard(id).gameObject,"open plant "+id);
+
+    static Action CheckAlmanacSkill(string label,int id,string title) => ObserveMenu(label,()=>{
+        var detail=PlantDetail();
+        var system=Read(detail,"skillSystem");
+        var boundSave=Read(system,"plantSave");
+        var buttons=((IList)Read(system,"skillButtonControllers")).Cast<object>().ToArray();
+        string shown=RenderedText(system,"title");
+        string description=RenderedText(system,"description");
+        bool content=title.Length==0
+            ? new[]{"title","description","duration","text_Charge","text_ChargeLayer","text_ChargeType","text_TriggerType"}
+                .All(field=>String.IsNullOrEmpty(RenderedText(system,field))) &&
+                !Visible(Read(system,"hourglass"))&&!Visible(Read(system,"ammo"))
+            : shown==title&&description.Contains("CT炸药");
+        var savedLocks=Enumerable.Range(1,3).Select(slot=>!Bool(Read(boundSave,"skill"+slot),"unlock")).ToArray();
+        var shownLocks=buttons.Select(button=>Visible(Read(button,"image_lock"))).ToArray();
+        CheckNow("menu_"+label,Visible(detail)&&Int(detail,"plantID")==id&&Int(boundSave,"ID")==id&&
+            content&&shownLocks.SequenceEqual(savedLocks)&&savedLocks.SequenceEqual(new[]{id==49,true,true}),
+            "plant="+Int(detail,"plantID")+" binding="+Int(boundSave,"ID")+" title="+shown+
+            " description="+description+" locks="+String.Join(",",shownLocks));
+    });
+
+    static void AddSkillDisplayCase(List<MenuCase> plan) {
+        var close=Tap("ClosePlantDetial","AlmanacUIController");
+        plan.Add(new MenuCase{Name="r28_skill_display",Steps=new[]{
+            Tap("AlmanacOnclick","MainUIController"),Tap("OpenPlantHome","AlmanacUIController"),
+            OpenAlmanacPlant(2),CheckAlmanacSkill("cherry-before-switch",2,"烬灭派生"),
+            PathTap("/SkillSystem/Skill2"),CheckAlmanacSkill("cherry-locked-slot",2,"烬灭派生"),close,
+            OpenAlmanacPlant(49),CheckAlmanacSkill("starfruit-after-cherry",49,""),
+            PathTap("/SkillSystem/Skill1"),CheckAlmanacSkill("starfruit-locked-first",49,""),
+            PathTap("/SkillSystem/Skill2"),CheckAlmanacSkill("starfruit-locked-second",49,""),
+            PathTap("/SkillSystem/Skill3"),CheckAlmanacSkill("starfruit-locked-third",49,""),close,
+            OpenAlmanacPlant(2),CheckAlmanacSkill("cherry-after-starfruit",2,"烬灭派生"),close,
+            OpenAlmanacPlant(49),CheckAlmanacSkill("starfruit-reopened",49,""),close,
+            PathTap("/PlantHome/Return"),Tap("ReturnMain","AlmanacUIController"),
+        }});
+    }
+
     static void Volume(string field,float fraction) {
         var slider=(RectTransform)Selectable(Find("OptionsMenu_UIController"),field).transform;
         var canvas=slider.GetComponentInParent<Canvas>();
@@ -223,6 +299,11 @@ public static partial class GodsPVZGameplayAuditR28
 
     static List<MenuCase> BuildMenuPlan() {
         var plan=new List<MenuCase>();
+        if(!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("GODSPVZ_ALMANAC_FIXTURE"))) {
+            AddArmor2DisplayCase(plan);
+            AddSkillDisplayCase(plan);
+            return plan;
+        }
         plan.Add(new MenuCase{Name="plant_catalogue_and_portrait_geometry",Steps=new Action[]{
             Tap("AlmanacOnclick","MainUIController"),Tap("OpenPlantHome","AlmanacUIController"),
             ObserveMenu("all-unlocked-plant-cards",()=>{
@@ -542,7 +623,12 @@ public static partial class GodsPVZGameplayAuditR28
                 Finish(report.runtime_errors.Count==0,"MENU_PROFILE_RELOAD_COMPLETE");return;
             }
             if(menuPlan==null) {
-                CreateMenuFixture();
+                if(String.IsNullOrEmpty(Environment.GetEnvironmentVariable("GODSPVZ_ALMANAC_FIXTURE"))) {
+                    CreateMenuFixture();
+                } else {
+                    Expect("exact_almanac_fixture_loaded",F(CurrentSave(),"playerName")=="R28Unlock"&&
+                        Int(CurrentSave(),"adventureLevel")==41);
+                }
                 menuPlan=BuildMenuPlan();
                 var selected=(Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES")??"")
                     .Split(new[]{','},StringSplitOptions.RemoveEmptyEntries).Select(s=>s.Trim()).ToArray();
