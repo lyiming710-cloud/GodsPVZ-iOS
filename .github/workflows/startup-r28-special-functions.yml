@@ -209,10 +209,19 @@ jobs:
         E="$OUT/evidence"
         ROOT="$OUT/editor-root"
         ARCHIVE="$OUT/Unity-China-2022.3.44f1c1.tar.xz"
-        URL="https://download.unitychina.cn/download_unity/$UNITY_CHANGESET/LinuxEditorInstaller/Unity.tar.xz"
+        SOURCE="https://download.unitychina.cn/download_unity/$UNITY_CHANGESET/LinuxEditorInstaller"
         mkdir -p "$ROOT"
-        printf '%s\n' "$URL" > "$E/editor-source.txt"
-        curl --fail --location --retry 3 --connect-timeout 20 --max-time 1200 "$URL" --output "$ARCHIVE"
+        # Both paths serve the original editor archive. Keep partial bytes
+        # when a CDN connection closes early and verify the full pinned hash.
+        for FILE in Unity-2022.3.44f1.tar.xz Unity.tar.xz Unity-2022.3.44f1.tar.xz Unity.tar.xz; do
+          URL="$SOURCE/$FILE"
+          printf '%s\n' "$URL" >> "$E/editor-source.txt"
+          if curl --fail --location --continue-at - --connect-timeout 20 --max-time 900 \
+            --speed-limit 524288 --speed-time 60 --output "$ARCHIVE" "$URL"; then
+            break
+          fi
+        done
+        [ "$(stat -c %s "$ARCHIVE")" = 3906640940 ] || exit 51
         SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
         printf '%s\n' "$SHA" > "$E/editor-sha256.txt"
         [ "$SHA" = "$EDITOR_SHA256" ] || exit 52
