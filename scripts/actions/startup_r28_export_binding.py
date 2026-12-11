@@ -7,8 +7,9 @@ from admit_startup_r28_test_ipa import SDK
 # The isolated diagnostic workflow compiles the exact Rescue desktop candidate
 # from run 47529234020. Older callers still require the original R28 hash.
 RESCUE_CANDIDATE='2f90e5b5a297555bb697ea227a12a69447a57da874ce151148b02c150519a09f'
+PLANT_DRAG_CANDIDATE='ef79b8d1bc7c8448e44c197275471acde7d8ae2abb2819f0191c641a55caf0cd'
 REQUESTED=os.environ.get('GODSPVZ_R28_EXPORT_CANDIDATE',CANDIDATE)
-if REQUESTED not in (CANDIDATE,RESCUE_CANDIDATE):raise ValueError('Unsupported R28 diagnostic export candidate')
+if REQUESTED not in (CANDIDATE,RESCUE_CANDIDATE,PLANT_DRAG_CANDIDATE):raise ValueError('Unsupported R28 diagnostic export candidate')
 
 RECEIPT='startup-r28-export-binding.json'
 REPORT='R28-actual-unity-build-report.json'

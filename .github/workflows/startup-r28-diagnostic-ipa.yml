@@ -3,7 +3,7 @@ permissions:
   contents: read
   actions: read
 env:
-  GODSPVZ_R28_EXPORT_CANDIDATE: 2f90e5b5a297555bb697ea227a12a69447a57da874ce151148b02c150519a09f
+  GODSPVZ_R28_EXPORT_CANDIDATE: ef79b8d1bc7c8448e44c197275471acde7d8ae2abb2819f0191c641a55caf0cd
 concurrency:
   group: startup-r20-real-ios-test-build
   cancel-in-progress: false
@@ -71,13 +71,12 @@ jobs:
       BASE_RUNTIME_RUN_ID: '35236211080'
       B001_SHA256: f144dd624d2b0c05b5ff01fc12ff455ac394c87852a4fc3c87e8c3611582a433
       PARENT_DLL_SHA256: 6de4db6c94b80a43876aea060b573ed60c1fa7170cff485103d2c808b94762ae
-      TEST_DLL_SHA256: 2f90e5b5a297555bb697ea227a12a69447a57da874ce151148b02c150519a09f
+      TEST_DLL_SHA256: ef79b8d1bc7c8448e44c197275471acde7d8ae2abb2819f0191c641a55caf0cd
       GODSPVZ_ORIGINAL_AUDIO_PLAN: ${{ github.workspace }}/Recovery/Startup-R21-Actual-UI-2026-10-27/ORIGINAL-ZOMBIE-MANAGER-AUDIO-PLAN.json
       GODSPVZ_ORIGINAL_ZOMBIE_PLAN: ${{ github.workspace }}/Recovery/Startup-R21-Zombie-Serialization-2026-10-27/ORIGINAL-ZOMBIE-BINDING-PLAN.json
       PACKAGE_GUID_RUN_ID: '35238895838'
       PACKAGE_CLOSURE_RUN_ID: '35239319822'
       PACKAGE_BUNDLE_RUN_ID: '35239547918'
-      EDITOR_RUN_ID: '34668863583'
       EDITOR_SHA256: 0008115c785784baddb19e2b13b384ac845438239f293efb0c2e8b1379a1fe14
       IOS_MODULE_RUN_ID: '35339261693'
       IOS_MODULE_SHA256: 2c2e259415ab0f940889b6b5bf55c56bc2710bbd823ddc05c5ab67ebc137a16e
@@ -141,7 +140,7 @@ jobs:
         desktop_source_run=47529234020
         desktop_source_commit=517b52c766a66d364ffe11731c0e4dbd6ac7e3d6
         bulk401_semantic_formalization=NO
-        editor_run=$EDITOR_RUN_ID
+        editor_source=UnityChina-CDN
         editor_sha256=$EDITOR_SHA256
         ios_module_run=$IOS_MODULE_RUN_ID
         ios_module_sha256=$IOS_MODULE_SHA256
@@ -292,33 +291,19 @@ jobs:
         PY
         rm -f "$PROJECT/Packages/packages-lock.json"
         rm -rf "$OUT/package-bundle" "$OUT/package-closure" "$OUT/package-guid-evidence" "$OUT/base-runtime"
-    - name: Download preserved exact Editor parts
-      uses: actions/download-artifact@v4
-      with:
-        github-token: ${{ secrets.GITHUB_TOKEN }}
-        repository: lyiming710-cloud/GodsPVZ-iOS
-        run-id: ${{ env.EDITOR_RUN_ID }}
-        pattern: Stage9.1-unity-china-editor-part-*
-        merge-multiple: true
-        path: ${{ runner.temp }}/stage9-startup-r2/editor-parts
-    - name: Reconstruct exact Unity China Editor
+    - name: Download and reconstruct the exact Unity China Editor
       shell: bash
       run: |
         set -euo pipefail
         OUT="$RUNNER_TEMP/stage9-startup-r2"
         E="$OUT/evidence"
-        PARTS="$OUT/editor-parts"
         ROOT="$OUT/editor-root"
+        ARCHIVE="$OUT/Unity-China-2022.3.44f1c1.tar.xz"
         mkdir -p "$ROOT"
-        mapfile -t FILES < <(find "$PARTS" -maxdepth 1 -type f -name 'Unity-China-2022.3.44f1c1.tar.xz.part-*' | sort)
-        [ "${#FILES[@]}" = '15' ] || exit 51
-        SHA="$({ for part in "${FILES[@]}"; do cat "$part"; done; } | sha256sum | awk '{print $1}')"
-        echo "$SHA" > "$E/editor-sha256.txt"
-        [ "$SHA" = "$EDITOR_SHA256" ] || exit 52
-        {
-          for part in "${FILES[@]}"; do cat "$part"; rm -f "$part"; done
-        } | tar -xJf - -C "$ROOT"
-        rmdir "$PARTS" 2>/dev/null || true
+        bash scripts/actions/fetch_startup_r28_editor.sh "$ARCHIVE" "$EDITOR_SHA256"
+        sha256sum "$ARCHIVE" | awk '{print $1}' > "$E/editor-sha256.txt"
+        tar -xJf "$ARCHIVE" -C "$ROOT"
+        rm -f "$ARCHIVE"
         UNITY="$ROOT/Editor/Unity"
         chmod +x "$UNITY"
         V="$($UNITY -version 2>&1 | grep -Eo '2022\.3\.44f1c1|2022\.3\.44f1' | head -n1 || true)"
@@ -470,6 +455,9 @@ jobs:
         python3 scripts/actions/restore_startup_r28_grid_device_occupancy.py --project "$PROJECT" --evidence "$E"
         python3 scripts/actions/restore_startup_r28_plant_death_hud.py --project "$PROJECT" --evidence "$E"
         python3 scripts/actions/restore_startup_r28_card_death_refresh.py --project "$PROJECT" --evidence "$E"
+        python3 scripts/actions/restore_startup_r28_armor2_display.py --project "$PROJECT" --evidence "$E"
+        python3 scripts/actions/restore_startup_r28_almanac_skill_display.py --project "$PROJECT" --evidence "$E"
+        python3 scripts/actions/restore_startup_r28_plant_drag.py --project "$PROJECT" --evidence "$E"
         [ "$(sha256sum "$PLUGIN" | awk '{print $1}')" = "$TEST_DLL_SHA256" ]
         set +e
         "$UNITY" -batchmode -nographics -quit -projectPath "$PROJECT" -logFile "$E/import-after-bulk401.log"
@@ -620,6 +608,8 @@ jobs:
         test -d "$X/Il2CppOutputProject"
         ASSEMBLY="$(cat "$E/candidate-assembly-name.txt")"
         test -f "$X/Il2CppOutputProject/Source/il2cppOutput/$ASSEMBLY.cpp"
+        # Verify the player assembly itself, since the drag component is not in the patched plugin.
+        rg -q 'GodsPVZR28PlantDrag' "$X/Il2CppOutputProject/Source/il2cppOutput" -g 'Assembly-CSharp*.cpp'
         test -f "$X/Data/Managed/Metadata/global-metadata.dat"
         grep -Eq 'PRODUCT_BUNDLE_IDENTIFIER[[:space:]]*=[[:space:]]*"?com\.tipsGodsStudio\.godsPVZ"?;' "$PBX"
         grep -Eq 'IPHONEOS_DEPLOYMENT_TARGET[[:space:]]*=[[:space:]]*12(\.0)?;' "$PBX"
