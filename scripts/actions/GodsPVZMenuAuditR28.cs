@@ -16,6 +16,7 @@ public static partial class GodsPVZGameplayAuditR28
     static readonly int[] MenuSupplyIds={0,1,2,3,4,5,6,7,8,10,11,16,17,18,21,22,23,24,25,26,28,29,30,31,32,33,34,35,37,38,39,40};
     static bool DesktopMenu => Route=="desktop_menu" || Route=="desktop_menu_reload";
     static bool PlantStatsOnly => Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES")=="plant_stats";
+    static string AlmanacFixture => Environment.GetEnvironmentVariable("GODSPVZ_ALMANAC_FIXTURE");
 
     [Serializable] public class MenuResult {
         public string feature,status,detail,last_step;
@@ -25,14 +26,14 @@ public static partial class GodsPVZGameplayAuditR28
         public string Name;
         public Action[] Steps;
     }
-    sealed class MenuScroll : Exception {}
+    sealed class MenuRetry : Exception {}
     sealed class MenuPurchase {
         public int Coins,Price,Target;
         public Dictionary<int,int> Demand,Before;
     }
     static List<MenuCase> menuPlan;
     static MenuResult menuResult;
-    static int menuIndex,menuStep,menuScrolls,menuErrorsBefore,menuResetFrame=-1,menuCalibrationFrame;
+    static int menuIndex,menuStep,menuScrolls,menuMoves,menuErrorsBefore,menuResetFrame=-1,menuCalibrationFrame;
     static double nextMenuAt;
     static MenuPurchase menuPurchase;
     static int examinedId,initialLevel,initialSkill,initialOrder,initialUnlocked;
@@ -49,7 +50,7 @@ public static partial class GodsPVZGameplayAuditR28
     static string MenuSavePath() => Path.Combine(Application.persistentDataPath,"PlayerSaves.json");
 
     static void StageAlmanacFixture() {
-        string source=Environment.GetEnvironmentVariable("GODSPVZ_ALMANAC_FIXTURE");
+        string source=AlmanacFixture;
         if(String.IsNullOrEmpty(source))return;
         if(Route!="desktop_menu"||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")
             throw new InvalidOperationException("The almanac fixture requires an isolated Actions desktop menu");
@@ -151,10 +152,21 @@ public static partial class GodsPVZGameplayAuditR28
                                            (Mathf.Max(0f,low.y)+Mathf.Min(Screen.height,high.y))*.5f);
                     Request(inside,"scroll to "+action,click:false,scroll:point.y<low.y ? -36 : 36);
                 }
-                throw new MenuScroll();
+                throw new MenuRetry();
             }
         }
-        Request(point,action);
+        if(String.IsNullOrEmpty(AlmanacFixture)) {
+            Request(point,action);
+            return;
+        }
+        // OS window re-decoration can move the viewport after the initial
+        // calibration. Use the actual pointer position before each test click.
+        if(Vector2.Distance(Input.mousePosition,point)>3f) {
+            if(++menuMoves>4)throw new InvalidOperationException("Could not align the cursor with "+action);
+            Request(point,"align pointer for "+action,click:false);
+            throw new MenuRetry();
+        }
+        Request(point,action,keepCursor:true);
     }
     static Action Tap(string callback,string owner) => () => MenuPoint(Callback(callback,owner),callback);
     static Action PathTap(string path) => () => MenuPoint(MenuAt(path),path);
@@ -220,7 +232,7 @@ public static partial class GodsPVZGameplayAuditR28
                 var zombie=All("Almanac_ZombieWindow").Single(z=>Int(z,"zombieID")==zombieId);
                 MenuPoint(Selectable(zombie,"button"),"inspect zombie "+zombieId);
             });
-            steps.Add(Tap("CheckArmor2","Almanac_ZombieDetailPage"));
+            if(armorType!=0)steps.Add(Tap("CheckArmor2","Almanac_ZombieDetailPage"));
             steps.Add(ObserveMenu("armor2-zombie-"+zombieId,()=>{
                 var page=Find("Almanac_ZombieDetailPage");
                 int actualType=Int(Read(page,"zombieInfo"),"armor2Type");
@@ -229,8 +241,10 @@ public static partial class GodsPVZGameplayAuditR28
                 string protection=RenderedText(page,"text_Armor2Defense");
                 string heading=RenderedText(page,"armor2");
                 string effect=RenderedText(page,"text_Armor2Description");
+                bool hasArmor=armorType!=0;
                 CheckNow("menu_armor2_zombie_"+zombieId,
-                    Int(page,"zombieID")==zombieId&&actualType==armorType&&Visible(Read(page,"armor2InfoPart"))&&
+                    Int(page,"zombieID")==zombieId&&actualType==armorType&&
+                    Visible(Read(page,"button_armor2"))==hasArmor&&Visible(Read(page,"armor2InfoPart"))==hasArmor&&
                     health=="血量: "+hp&&resist=="韧度: "+toughness&&protection=="防御值: "+defense&&
                     heading=="二类防具:"+armorName&&effect.StartsWith(armorDescription,StringComparison.Ordinal),
                     "type="+actualType+" "+heading+" / "+health+" / "+resist+" / "+protection+" / "+effect);
@@ -252,7 +266,7 @@ public static partial class GodsPVZGameplayAuditR28
         string description=RenderedText(system,"description");
         bool content=title.Length==0
             ? new[]{"title","description","duration","text_Charge","text_ChargeLayer","text_ChargeType","text_TriggerType"}
-                .All(field=>String.IsNullOrEmpty(RenderedText(system,field))) &&
+                .All(field=>RenderedText(system,field)=="") &&
                 !Visible(Read(system,"hourglass"))&&!Visible(Read(system,"ammo"))
             : shown==title&&description.Contains("CT炸药");
         var savedLocks=Enumerable.Range(1,3).Select(slot=>!Bool(Read(boundSave,"skill"+slot),"unlock")).ToArray();
@@ -305,7 +319,7 @@ public static partial class GodsPVZGameplayAuditR28
 
     static List<MenuCase> BuildMenuPlan() {
         var plan=new List<MenuCase>();
-        if(!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("GODSPVZ_ALMANAC_FIXTURE"))) {
+        if(!String.IsNullOrEmpty(AlmanacFixture)) {
             AddArmor2DisplayCase(plan);
             AddSkillDisplayCase(plan);
             return plan;
@@ -629,7 +643,7 @@ public static partial class GodsPVZGameplayAuditR28
                 Finish(report.runtime_errors.Count==0,"MENU_PROFILE_RELOAD_COMPLETE");return;
             }
             if(menuPlan==null) {
-                if(String.IsNullOrEmpty(Environment.GetEnvironmentVariable("GODSPVZ_ALMANAC_FIXTURE"))) {
+                if(String.IsNullOrEmpty(AlmanacFixture)) {
                     CreateMenuFixture();
                 } else {
                     Expect("exact_almanac_fixture_loaded",F(CurrentSave(),"playerName")=="R28Unlock"&&
@@ -676,9 +690,10 @@ public static partial class GodsPVZGameplayAuditR28
             test.Steps[menuStep]();
             menuResult.steps_completed=++menuStep;
             menuScrolls=0;
+            menuMoves=0;
             nextMenuAt=EditorApplication.timeSinceStartup+1.4;
             Save();
-        }catch(MenuScroll) {
+        }catch(MenuRetry) {
             nextMenuAt=EditorApplication.timeSinceStartup+.6;
         }catch(Exception ex) {
             while(ex is TargetInvocationException&&ex.InnerException!=null)ex=ex.InnerException;
@@ -696,7 +711,7 @@ public static partial class GodsPVZGameplayAuditR28
     static void EndMenuCase() {
         menuResult.last_frame=Time.frameCount;
         menuResult=null;
-        menuIndex++;menuStep=0;menuScrolls=0;
+        menuIndex++;menuStep=0;menuScrolls=0;menuMoves=0;
         nextMenuAt=EditorApplication.timeSinceStartup+1.2;
         Save();
     }
