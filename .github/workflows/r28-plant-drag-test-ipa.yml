@@ -1,0 +1,11 @@
+name: R28 iPad drag planting unsigned test IPA
+'on':
+  push:
+    branches: [fix/r28-touch-plant-drag-20261211]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  unsigned_ipa:
+    uses: ./.github/workflows/startup-r28-diagnostic-ipa.yml
+    secrets: inherit
