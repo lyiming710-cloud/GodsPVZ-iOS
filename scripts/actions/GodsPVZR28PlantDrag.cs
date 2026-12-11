@@ -15,6 +15,7 @@ public sealed class GodsPVZR28PlantDrag : MonoBehaviour
     private int? finger;
     private bool fromCard;
     private bool leftOrigin;
+    private bool device;
 
     [RuntimeInitializeOnLoadMethod]
     private static void Install()
@@ -25,6 +26,7 @@ public sealed class GodsPVZR28PlantDrag : MonoBehaviour
         var root = new GameObject(nameof(GodsPVZR28PlantDrag));
         DontDestroyOnLoad(root);
         root.AddComponent<GodsPVZR28PlantDrag>();
+        root.AddComponent<GodsPVZR28SkillDrag>();
     }
 
     private void LateUpdate()
@@ -66,10 +68,10 @@ public sealed class GodsPVZR28PlantDrag : MonoBehaviour
 
     private bool TryBegin(Touch touch)
     {
-        GameObject hit = RaycastAt(touch);
+        GameObject hit = RaycastAt(touch, hits);
         Card pressed = CardAt(hit);
         if (!pressed || !pressed.isOnBank || pressed.cardState != Cardstate.Ready
-            || pressed.cardPlantType == PlantType.Null || pressed.cardDeviceType != DeviceType.None)
+            || (pressed.cardPlantType == PlantType.Null && pressed.cardDeviceType == DeviceType.None))
             return false;
 
         Board board = pressed.board;
@@ -77,10 +79,12 @@ public sealed class GodsPVZR28PlantDrag : MonoBehaviour
             return false;
 
         pressed.CardOnClick();
-        if (board.mouseManager.cardOfBankOnHand != pressed || !board.mouseManager.plantPrefabOnHand)
+        var manager = board.mouseManager;
+        if (manager.cardOfBankOnHand != pressed || (!manager.plantPrefabOnHand && !manager.devicePrefabOnHand))
             return false;
 
-        mouse = board.mouseManager;
+        mouse = manager;
+        device = manager.devicePrefabOnHand;
         card = pressed;
         finger = touch.fingerId;
         fromCard = true;
@@ -98,32 +102,40 @@ public sealed class GodsPVZR28PlantDrag : MonoBehaviour
         }
 
         Camera camera = Camera.main;
-        if (!camera || !mouse.plantPrefabPreview)
+        GameObject preview = device
+            ? (mouse.devicePrefabPreview ? mouse.devicePrefabPreview.gameObject : null)
+            : (mouse.plantPrefabPreview ? mouse.plantPrefabPreview.gameObject : null);
+        if (!camera || !preview)
         {
             Cancel();
             return;
         }
 
         Vector3 world = camera.ScreenToWorldPoint(touch.position);
-        mouse.plantPrefabOnHand.transform.position = new Vector3(world.x, world.y + HandOffsetY, 0f);
+        Transform hand = device ? mouse.devicePrefabOnHand.transform : mouse.plantPrefabOnHand.transform;
+        hand.position = new Vector3(world.x, world.y + HandOffsetY, 0f);
 
         BoardConfig config = mouse.board.boardConfig;
         mouse.GridX = config.GetGridX(world.x, world.y);
         mouse.GridY = config.GetGridY(world.x, world.y);
 
-        var preview = mouse.plantPrefabPreview;
-        GameObject hit = RaycastAt(touch);
+        GameObject hit = RaycastAt(touch, hits);
         Card pointedCard = CardAt(hit);
         leftOrigin |= pointedCard != card;
         if (camera.pixelRect.Contains(touch.position) && !pointedCard
             && (!hit || !hit.GetComponentInParent<Button>()))
-            mouse.Update_PlantPrefabOnField();
+        {
+            if (device)
+                mouse.Update_DevicePrefabOnField();
+            else
+                mouse.Update_PlantPrefabOnField();
+        }
         else
-            preview.gameObject.SetActive(false);
+            preview.SetActive(false);
 
         if (touch.phase == TouchPhase.Ended)
         {
-            if (preview.gameObject.activeSelf)
+            if (preview.activeSelf)
             {
                 // The preview and the game's existing placement handler share these GridX/Y.
                 mouse.MouseDown_CardOnCardBank();
@@ -145,7 +157,8 @@ public sealed class GodsPVZR28PlantDrag : MonoBehaviour
     private bool OwnsHand()
     {
         return mouse && card && mouse.handItemType == ItemType.CardOnCardbank
-            && mouse.cardOfBankOnHand == card && mouse.plantPrefabOnHand;
+            && mouse.cardOfBankOnHand == card
+            && (device ? mouse.devicePrefabOnHand != null : mouse.plantPrefabOnHand != null);
     }
 
     private static bool CanDrag(Board board)
@@ -154,7 +167,7 @@ public sealed class GodsPVZR28PlantDrag : MonoBehaviour
             && !board.gamePause && !board.isFinished && !board.cardBankHidden;
     }
 
-    private GameObject RaycastAt(Touch touch)
+    internal static GameObject RaycastAt(Touch touch, List<RaycastResult> hits)
     {
         var events = EventSystem.current;
         if (!events)
