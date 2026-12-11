@@ -250,8 +250,6 @@ public static partial class GodsPVZGameplayAuditR28
                     "type="+actualType+" "+heading+" / "+health+" / "+resist+" / "+protection+" / "+effect);
             }));
         }
-        steps.Add(PathTap("/ZombieHome/Return"));
-        steps.Add(Tap("ReturnMain","AlmanacUIController"));
         plan.Add(new MenuCase{Name="r28_armor2_display",Steps=steps.ToArray()});
     }
 
@@ -320,8 +318,8 @@ public static partial class GodsPVZGameplayAuditR28
     static List<MenuCase> BuildMenuPlan() {
         var plan=new List<MenuCase>();
         if(!String.IsNullOrEmpty(AlmanacFixture)) {
-            AddArmor2DisplayCase(plan);
             AddSkillDisplayCase(plan);
+            AddArmor2DisplayCase(plan);
             return plan;
         }
         plan.Add(new MenuCase{Name="plant_catalogue_and_portrait_geometry",Steps=new Action[]{
