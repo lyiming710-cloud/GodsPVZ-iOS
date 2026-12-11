@@ -609,7 +609,7 @@ jobs:
         ASSEMBLY="$(cat "$E/candidate-assembly-name.txt")"
         test -f "$X/Il2CppOutputProject/Source/il2cppOutput/$ASSEMBLY.cpp"
         # Verify the player assembly itself, since the drag component is not in the patched plugin.
-        rg -q 'GodsPVZR28PlantDrag' "$X/Il2CppOutputProject/Source/il2cppOutput" -g 'Assembly-CSharp*.cpp'
+        rg -q 'GodsPVZR28PlantDrag' "$X/Il2CppOutputProject/Source/il2cppOutput" -g 'GodsPVZPlantDrag*.cpp'
         test -f "$X/Data/Managed/Metadata/global-metadata.dat"
         grep -Eq 'PRODUCT_BUNDLE_IDENTIFIER[[:space:]]*=[[:space:]]*"?com\.tipsGodsStudio\.godsPVZ"?;' "$PBX"
         grep -Eq 'IPHONEOS_DEPLOYMENT_TARGET[[:space:]]*=[[:space:]]*12(\.0)?;' "$PBX"

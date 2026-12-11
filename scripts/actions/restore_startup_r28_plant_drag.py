@@ -85,15 +85,18 @@ def stage(project: Path, evidence: Path) -> str:
     digest = hashlib.sha256(candidate).hexdigest()
 
     script = Path(__file__).with_name("GodsPVZR28PlantDrag.cs")
+    definition = script.with_name("GodsPVZPlantDrag.asmdef")
     runtime = project / "Assets/GodsPVZRuntime"
     runtime.mkdir(exist_ok=True)
     shutil.copyfile(script, runtime / script.name)
+    shutil.copyfile(definition, runtime / definition.name)
     dll.write_bytes(candidate)
 
     report = {
         "parent_sha256": hashlib.sha256(parent).hexdigest(),
         "candidate_sha256": digest,
         "runtime_script_sha256": hashlib.sha256(script.read_bytes()).hexdigest(),
+        "runtime_asmdef_sha256": hashlib.sha256(definition.read_bytes()).hexdigest(),
         "method": "0x060001D2 MouseManager.MouseDownUpdateOnBoard",
         "public_members": list(ACCESS.values()),
         "android_touch_evidence": {

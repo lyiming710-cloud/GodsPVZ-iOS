@@ -3,6 +3,8 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
+[assembly: UnityEngine.Scripting.AlwaysLinkAssembly]
+
 public sealed class GodsPVZR28PlantDrag : MonoBehaviour
 {
     // Original Android 1.0.2 MouseManager.FollowMouse_PrefabOnHand.
