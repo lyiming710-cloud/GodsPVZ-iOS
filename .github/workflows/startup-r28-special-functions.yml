@@ -201,25 +201,29 @@ jobs:
         out.write_text(f'resolved={n}/67\\nfailures={len(bad)}\\n'+repr(bad)+'\\n')\nif n!=67 or bad: raise SystemExit(50)\n\
         PY\nrm -f \"$PROJECT/Packages/packages-lock.json\"\nrm -rf \"$OUT/package-bundle\" \"$OUT/package-closure\" \"$OUT/package-guid-evidence\"\
         \ \"$OUT/base-runtime\"\n"
-    - name: Download preserved exact Editor parts
-      uses: actions/download-artifact@v4
-      with:
-        github-token: ${{ secrets.GITHUB_TOKEN }}
-        repository: lyiming710-cloud/GodsPVZ-iOS
-        run-id: ${{ env.EDITOR_RUN_ID }}
-        pattern: Stage9.1-unity-china-editor-part-*
-        merge-multiple: true
-        path: ${{ runner.temp }}/stage9-startup-r2/editor-parts
-    - name: Reconstruct exact Unity China Editor
+    - name: Download and verify the exact Unity China Editor
       shell: bash
-      run: "set -euo pipefail\nOUT=\"$RUNNER_TEMP/stage9-startup-r2\"\nE=\"$OUT/evidence\"\nPARTS=\"$OUT/editor-parts\"\n\
-        ROOT=\"$OUT/editor-root\"\nmkdir -p \"$ROOT\"\nmapfile -t FILES < <(find \"$PARTS\" -maxdepth 1 -type f -name 'Unity-China-2022.3.44f1c1.tar.xz.part-*'\
-        \ | sort)\n[ \"${#FILES[@]}\" = '15' ] || exit 51\nSHA=\"$({ for part in \"${FILES[@]}\"; do cat \"$part\"; done;\
-        \ } | sha256sum | awk '{print $1}')\"\necho \"$SHA\" > \"$E/editor-sha256.txt\"\n[ \"$SHA\" = \"$EDITOR_SHA256\" ]\
-        \ || exit 52\n{\n  for part in \"${FILES[@]}\"; do cat \"$part\"; rm -f \"$part\"; done\n} | tar -xJf - -C \"$ROOT\"\
-        \nrmdir \"$PARTS\" 2>/dev/null || true\nUNITY=\"$ROOT/Editor/Unity\"\nchmod +x \"$UNITY\"\nV=\"$($UNITY -version 2>&1\
-        \ | grep -Eo '2022\\.3\\.44f1c1|2022\\.3\\.44f1' | head -n1 || true)\"\necho \"$V\" > \"$E/editor-version-before-ios-module.txt\"\
-        \n[ \"$V\" = \"$UNITY_VERSION\" ] || exit 53\nprintf '%s\\n' \"$UNITY\" > \"$OUT/unity-path.txt\"\n"
+      run: |
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/stage9-startup-r2"
+        E="$OUT/evidence"
+        ROOT="$OUT/editor-root"
+        ARCHIVE="$OUT/Unity-China-2022.3.44f1c1.tar.xz"
+        URL="https://download.unitychina.cn/download_unity/$UNITY_CHANGESET/LinuxEditorInstaller/Unity.tar.xz"
+        mkdir -p "$ROOT"
+        printf '%s\n' "$URL" > "$E/editor-source.txt"
+        curl --fail --location --retry 3 --connect-timeout 20 --max-time 1200 "$URL" --output "$ARCHIVE"
+        SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+        printf '%s\n' "$SHA" > "$E/editor-sha256.txt"
+        [ "$SHA" = "$EDITOR_SHA256" ] || exit 52
+        tar -xJf "$ARCHIVE" -C "$ROOT"
+        rm -f "$ARCHIVE"
+        UNITY="$ROOT/Editor/Unity"
+        chmod +x "$UNITY"
+        V="$($UNITY -version 2>&1 | grep -Eo '2022\.3\.44f1c1|2022\.3\.44f1' | head -n1 || true)"
+        printf '%s\n' "$V" > "$E/editor-version-before-ios-module.txt"
+        [ "$V" = "$UNITY_VERSION" ] || exit 53
+        printf '%s\n' "$UNITY" > "$OUT/unity-path.txt"
     - name: Download validated China iOS module
       uses: actions/download-artifact@v4
       with:

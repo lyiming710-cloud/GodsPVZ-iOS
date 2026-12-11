@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 
 
-PARENT = "b20982f15ffd7274ef50341a9834981ce55553e95569cdc1bb2dcda5673a771a"
+PARENT = "da782192ea8899b4c1ebebdff068376f98b87d38431ebdad5f60708c5d244b8d"
 METHOD = "0x0600058A Almanac_SkillSystem.LoadData"
 METHOD_RVA_CELL = 0x1848460
 METHOD_FILE_OFFSET = 0x7399C

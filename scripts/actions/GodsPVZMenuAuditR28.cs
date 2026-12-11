@@ -211,8 +211,11 @@ public static partial class GodsPVZGameplayAuditR28
 
     static void AddArmor2DisplayCase(List<MenuCase> plan) {
         var steps=new List<Action>{Tap("AlmanacOnclick","MainUIController"),Tap("OpenZombieHome","AlmanacUIController")};
-        foreach(var row in new[]{(10,1,1100,30,110),(15,3,2200,40,400),(16,4,1440,30,120),(0,0,0,0,0)}) {
-            var (zombieId,armorType,hp,toughness,defense)=row;
+        foreach(var row in new[]{
+            (10,1,1100,30,110,"铁网门","无特殊效果"),(15,3,2200,40,400,"重型盾","无特殊效果"),
+            (16,4,1440,30,120,"轻型越障梯","持有此防具时"),(0,0,0,0,0,"无","无")
+        }) {
+            var (zombieId,armorType,hp,toughness,defense,armorName,armorDescription)=row;
             steps.Add(()=>{
                 var zombie=All("Almanac_ZombieWindow").Single(z=>Int(z,"zombieID")==zombieId);
                 MenuPoint(Selectable(zombie,"button"),"inspect zombie "+zombieId);
@@ -224,10 +227,13 @@ public static partial class GodsPVZGameplayAuditR28
                 string health=RenderedText(page,"text_Armor2Hp");
                 string resist=RenderedText(page,"text_Armor2Toughness");
                 string protection=RenderedText(page,"text_Armor2Defense");
+                string heading=RenderedText(page,"armor2");
+                string effect=RenderedText(page,"text_Armor2Description");
                 CheckNow("menu_armor2_zombie_"+zombieId,
                     Int(page,"zombieID")==zombieId&&actualType==armorType&&Visible(Read(page,"armor2InfoPart"))&&
-                    health=="血量: "+hp&&resist=="韧度: "+toughness&&protection=="防御值: "+defense,
-                    "type="+actualType+" "+health+" / "+resist+" / "+protection);
+                    health=="血量: "+hp&&resist=="韧度: "+toughness&&protection=="防御值: "+defense&&
+                    heading=="二类防具:"+armorName&&effect.StartsWith(armorDescription,StringComparison.Ordinal),
+                    "type="+actualType+" "+heading+" / "+health+" / "+resist+" / "+protection+" / "+effect);
             }));
         }
         steps.Add(PathTap("/ZombieHome/Return"));
