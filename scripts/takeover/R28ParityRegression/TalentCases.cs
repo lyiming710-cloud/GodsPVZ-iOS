@@ -1,6 +1,16 @@
 // Method replay only. Capture calls at the boundary with the Unity scene.
 class PlantManager { public List<Plant> plants=new(); }
+class PlantAnimationEvent:Component {public Plant plant;}
+class ParticlesManager {
+    public static ParticlesManager instance{get;}=new();
+    public List<GameObject> particles=new();
+    public GameObject CreatNewParticle(int state){
+        if(state!=11)throw new Exception("ice circle type");
+        var g=new GameObject();particles.Add(g);return g;
+    }
+}
 class ProjectileManager {
+    public List<Projectile> projectiles=new();
     public List<Projectile> spawned=new();
     public Projectile CrateNewProjectile(int id) {
         var p=new Projectile{ID=id};
@@ -9,17 +19,20 @@ class ProjectileManager {
     }
 }
 class Grid { public Plant plant_bottom,plant_common,plant_sheath,plant_top; }
-class Skill { public int ID=1; public void Awake(Plant p,Zombie z,Projectile shot,Damage d){} }
+partial class Skill { public int ID=1; public void Awake(Plant p,Zombie z,Projectile shot,Damage d){} }
 class Buff { public string name; public int buffType; public float duration; }
 class StatsIncreased(string stat,float value,bool relative):Buff {
     public string key=stat; public float amount=value; public bool percent=relative;
+    public float value=value;
 }
 class BuffManager {
+    public StatsIncreased FindStatsIncreased(string key)=>added.OfType<StatsIncreased>().SingleOrDefault(b=>b.name==key);
     public List<Buff> added=new();
     public void AddBuff(Buff b)=>added.Add(b);
     public float GetIncrement(float n,string stat)=>0;
 }
 partial class Plant {
+    public float pT_SSI_SwordFormationTime;
     public int order,plantType,elementLv,clique,GridX=3,GridY=3,camp=1;
     public bool skillOngoing,pC_chomperviking_devour,isDied;
     public float healthPoint=1000,maxHealthPoint=1000,attackIntervalCountdown=10,defensePoint,flash_Time,flash_Brightness;
@@ -120,5 +133,48 @@ static class TalentCases {
             Test(plant.healthPoint==1000-expected,"inlined reduction once");
         }
         Console.WriteLine($"PASS {checks} talent checks including 100 sunflower layer/cell checks and 12 old reduction controls");
+        CheckSpecials(dll);
+    }
+    static void CheckSpecials(string dll) {
+        int start=checks;
+        var circle=Replay.Load<Action<PlantAnimationEvent,int>>(dll,0xB9);
+        foreach(var (rank,lv,n) in new[]{(0,3,0),(1,1,0),(1,2,3),(1,3,6)}) {
+            var mage=new Plant{ID=5,order=rank,elementLv=lv};
+            var emitter=new PlantAnimationEvent{plant=mage};
+            var pool=ParticlesManager.instance.particles;
+            pool.Clear();
+            // Supply all six possible animation callbacks. Count only actual particles.
+            for(int index=0;index<6;index++)circle(emitter,index);
+            Test(pool.Count==n&&pool.All(g=>g.animationEvent?.plant==mage),"ice circle count/owner");
+        }
+        var kill=Replay.Load<Action<Plant,Zombie>>(dll,0x38F);
+        var summon=Replay.Load<Action<Plant>>(dll,0x392);
+        foreach(int rank in new[]{0,1,2,3,4}) {
+            var p=new Plant{ID=49,order=rank};
+            var b=new StatsIncreased("Atk",1.9f,true){name="SSI_Characteristic_Atk"};
+            p.buffManager.added.Add(b);
+            var manager=p.board.projectileManager;
+            kill(p,new Zombie());
+            Test(Near(b.value,rank<1?1.9f:2f),"starfruit characteristic ceiling");
+            Test(rank<3?manager.spawned.Count==0:manager.spawned.Single() is {ID:21,maxLivingTime:7} blade&&blade.origin_Plant==p,"sword rank");
+            b.value=1;
+            kill(p,new Zombie());
+            Test(Near(b.value,rank<1?1f:1.15f),"starfruit characteristic increment");
+        }
+        foreach(var (rank,n) in new[]{(3,8),(4,6),(4,7),(4,9)}) {
+            var p=new Plant{ID=49,order=rank};
+            var blades=p.board.projectileManager.projectiles;
+            for(int i=0;i<n;i++)blades.Add(new Projectile{ID=21,livingTime=1,origin_Plant=p});
+            blades.Add(new Projectile{ID=21,livingTime=.99f,origin_Plant=p});
+            blades.Add(new Projectile{ID=21,livingTime=1,origin_Plant=new Plant()});
+            blades.Add(new Projectile{ID=21,livingTime=1,origin_Plant=p});
+            blades.Last().gameObject.SetActive(false);
+            summon(p);
+            bool enabled=rank==4&&n>=7;
+            Test(Near(p.pT_SSI_SwordFormationTime,enabled?5+(n-7)*.5f:0),"formation time");
+            Test(blades.Count(q=>q.formationIndex>=0)==(enabled?7:0)&&blades.Count(q=>q.exploded)==(enabled?n-7:0),"formation split");
+            Test(blades.Skip(n).All(q=>q.formationIndex<0&&!q.exploded),"sword eligibility");
+        }
+        Console.WriteLine($"PASS {checks-start} ice event, sword count, duration and eligibility checks");
     }
 }

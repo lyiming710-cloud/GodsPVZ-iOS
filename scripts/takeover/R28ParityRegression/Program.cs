@@ -9,6 +9,10 @@ using C = Mono.Cecil;
 static class Replay {
     static Type Scope(C.TypeReference t) => t.FullName switch {
         "System.IntPtr"=>typeof(IntPtr), "System.Object"=>typeof(object), "Zombie[]"=>typeof(Zombie[]),
+        "System.Collections.Generic.List`1<SkillData>"=>typeof(List<SkillData>),
+        "UnityEngine.Vector3[]"=>typeof(Vector3[]),
+        "System.Collections.Generic.List`1<Projectile>"=>typeof(List<Projectile>),
+        "System.Collections.Generic.List`1/Enumerator<Projectile>"=>typeof(List<Projectile>.Enumerator),
         "System.NullReferenceException"=>typeof(NullReferenceException),
         "System.Collections.Generic.List`1<Plant>"=>typeof(List<Plant>),
         "System.Collections.Generic.List`1/Enumerator<Plant>"=>typeof(List<Plant>.Enumerator),
@@ -102,7 +106,9 @@ class Component:EngineObject {
     public Transform transform=>gameObject.transform;
     public Image GetComponent()=>((Transform)this).image;
 }
-class GameObject {
+class GameObject:EngineObject {
+    public PlantAnimationEvent GetComponent()=>animationEvent??=new();
+    public PlantAnimationEvent animationEvent;
     public bool activeSelf{get;private set;}=true;
     public void SetActive(bool visible)=>activeSelf=visible;
     public Transform transform{get;}=new();
@@ -154,9 +160,15 @@ partial class Plant:Component {
 }
 class ZombieManager {public List<Zombie> zombieList=new();}
 class Projectile:Component {
+    public Plant origin_Plant;
+    public float livingTime,maxLivingTime,formationDuration;
+    public int formationIndex=-1;
+    public bool exploded;
+    public void PC_LightSaber_TurnToSwordFormation(int index,float duration){formationIndex=index;formationDuration=duration;}
+    public void PC_LightSaber_Explosion()=>exploded=true;
     public Vector3 start;
     public Damage payload;
-    public void Initial(Vector3 origin,Vector3 v,Vector3 a,float h,int index,Plant owner)=>start=origin;
+    public void Initial(Vector3 origin,Vector3 v,Vector3 a,float h,int index,Plant owner){start=origin;origin_Plant=owner;}
     public void SetDamage(Damage d,int side)=>payload=d;
     public int ID,camp=1;
     public float fW=10,fD=10,fX=0,fY=0,fZ=70,fH=20;
@@ -217,6 +229,7 @@ static class Program {
     static void Main(string[] args) {
         var (baseline,current)=(args[0],args[1]);
         TalentCases.Run(baseline,current);
+        if(args.Length==3) SkillTables.Run(current,args[2]);
         foreach(var rid in new[]{0x45C,0x45E}) {
             var old=Replay.Load<Func<Zombie,Damage,Projectile,bool>>(baseline,rid);
             var apply=Replay.Load<Func<Zombie,Damage,Projectile,bool>>(current,rid);

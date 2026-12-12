@@ -22,6 +22,17 @@ assertions include 100 cell/layer combinations and 12 negative controls.
 The original and updated assemblies have to be passed in that order.
 GetATK supplies 100 and defense is zero for the damage comparisons. Healed,
 AddBuff and the knight taunt are observed at the call boundary.
+An additional 31 checks call the ice animation callback and the sword
+kill and formation handlers with controlled inputs, for 186 assertions
+in the plant suite. These do not assert that animation events fire.
+
+An optional third argument points at the unmodified PC `Raw/jsons/PlantData/Skills`
+directory. This replays `SkillManager.UpdataSkill`, `SkillData.Clone` and the
+candidate's own `SkillData.Fixes` on the 512 numbered tables. Each route
+must reproduce all 13 source values for levels 1 to 9. Data is indexed
+by file number including unused entries. Replaying the tables does not
+establish that every entry is usable or that every effect runs in a scene.
+See [plant findings](PLANTS.md) for the source comparisons and scope.
 
 These tests cover the specific interactions in the fixture. They supply the
 armor amounts and collision boxes, and do not simulate Unity timing, actual
