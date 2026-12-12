@@ -209,6 +209,13 @@ jobs:
         out.write_text(f'resolved={n}/67\\nfailures={len(bad)}\\n'+repr(bad)+'\\n')\nif n!=67 or bad: raise SystemExit(50)\n\
         PY\nrm -f \"$PROJECT/Packages/packages-lock.json\"\nrm -rf \"$OUT/package-bundle\" \"$OUT/package-closure\" \"$OUT/package-guid-evidence\"\
         \ \"$OUT/base-runtime\"\n"
+    - name: Restore the pinned editor installer for recorded tests
+      if: inputs.cases == 'recorded_parity'
+      id: editor-installer
+      uses: actions/cache/restore@v4
+      with:
+        key: r28-recording-editor-${{ env.EDITOR_SHA256 }}
+        path: ${{ runner.temp }}/stage9-startup-r2/Unity-China-2022.3.44f1c1.tar.xz
     - name: Download and verify the exact Unity China Editor
       shell: bash
       run: |
@@ -222,6 +229,7 @@ jobs:
         # Both paths serve the original editor archive. Keep partial bytes
         # when a CDN connection closes early and verify the full pinned hash.
         for FILE in Unity-2022.3.44f1.tar.xz Unity.tar.xz Unity-2022.3.44f1.tar.xz Unity.tar.xz; do
+          if [[ '${{ steps.editor-installer.outputs.cache-hit }}' == true ]]; then break; fi
           URL="$SOURCE/$FILE"
           printf '%s\n' "$URL" >> "$E/editor-source.txt"
           if curl --fail --location --continue-at - --connect-timeout 20 --max-time 900 \
@@ -234,13 +242,19 @@ jobs:
         printf '%s\n' "$SHA" > "$E/editor-sha256.txt"
         [ "$SHA" = "$EDITOR_SHA256" ] || exit 52
         tar -xJf "$ARCHIVE" -C "$ROOT"
-        rm -f "$ARCHIVE"
+        if [ '${{ inputs.cases }}' != recorded_parity ]; then rm -f "$ARCHIVE"; fi
         UNITY="$ROOT/Editor/Unity"
         chmod +x "$UNITY"
         V="$($UNITY -version 2>&1 | grep -Eo '2022\.3\.44f1c1|2022\.3\.44f1' | head -n1 || true)"
         printf '%s\n' "$V" > "$E/editor-version-before-ios-module.txt"
         [ "$V" = "$UNITY_VERSION" ] || exit 53
         printf '%s\n' "$UNITY" > "$OUT/unity-path.txt"
+    - name: Cache only the verified installer before activation
+      if: inputs.cases == 'recorded_parity' && steps.editor-installer.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        key: r28-recording-editor-${{ env.EDITOR_SHA256 }}
+        path: ${{ runner.temp }}/stage9-startup-r2/Unity-China-2022.3.44f1c1.tar.xz
     - name: Download validated China iOS module
       uses: actions/download-artifact@v4
       with:

@@ -202,7 +202,8 @@ public static partial class GodsPVZGameplayAuditR28
         if(heavy==null&&ParityCard(7)!=null) {
             // Keep the failed drag observation. Probe combat independently
             // using the game's two-click route if the gesture failed.
-            var mm=Read(board,"mouseManager");
+            var mm=(Component)Read(board,"mouseManager");
+            report.selected_plant_id=7;
             if(Live(Read(mm,"cardOfBankOnHand")))Call(mm,"DropDownAll");
             Call(ParityCard(7),"CardOnClick");
             yield return .35;
