@@ -57,6 +57,9 @@ public static partial class GodsPVZGameplayAuditR28
         if(Sha(source)!="9a3d19e0abfc6cdfba5dc51f5bf2332aa0d9febba3be16ddce256106affa8a78")
             throw new InvalidOperationException("The almanac fixture does not match the PC test");
         Directory.CreateDirectory(Application.persistentDataPath);
+        // Each recorded scene starts from the identical disposable fixture.
+        if(!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("GODSPVZ_PARITY_SCENE"))&&File.Exists(MenuSavePath()))
+            File.Move(MenuSavePath(),Path.Combine(Folder,"previous-test-save.json"));
         File.Copy(source,MenuSavePath());
     }
     static IList DiskProfiles() => MenuProfiles(JsonUtility.FromJson(File.ReadAllText(MenuSavePath()),TypeNamed("SaveList")));

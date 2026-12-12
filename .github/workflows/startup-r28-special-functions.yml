@@ -442,6 +442,14 @@ jobs:
           if [ '${{ inputs.almanac_regression }}' = true ]; then
             DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_armor2_display.py --project "$PROJECT" --evidence "$OUT/evidence")"
             DESKTOP_DLL="$(python3 scripts/actions/restore_startup_r28_almanac_skill_display.py --project "$PROJECT" --evidence "$OUT/evidence")"
+            if [ "$GODSPVZ_MENU_CASES" = recorded_parity ]; then
+              for patch in plant_drag prepare_team spawn skill_input hit_and_slots game_parity; do
+                DESKTOP_DLL="$(python3 "scripts/actions/restore_startup_r28_${patch}.py" --project "$PROJECT" --evidence "$OUT/evidence")"
+              done
+              test "$DESKTOP_DLL" = "e5c6c7b1453fb9af0e186ea5fa367a3cb5587ed8d69025f8575962e1f6bb64ca"
+              python3 scripts/actions/restore_startup_r28_confirm_atlas.py --project "$PROJECT"
+              cp scripts/actions/GodsPVZRecordedParityR28.cs "$PROJECT/Assets/Editor/"
+            fi
           fi
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
           cp scripts/actions/GodsPVZGameplayAuditR28.cs scripts/actions/GodsPVZNaturalCampaignR28.cs scripts/actions/GodsPVZCampaignSupportR28.cs scripts/actions/GodsPVZMenuAuditR28.cs scripts/actions/GodsPVZRescueAuditR28.cs scripts/actions/GodsPVZPauseSupportAuditR28.cs scripts/actions/GodsPVZAttackTraceR28.cs scripts/actions/GodsPVZSdkHolderAuditR28.cs "$PROJECT/Assets/Editor/"
@@ -512,7 +520,7 @@ jobs:
         GODSPVZ_GAMEPLAY_ROUTE: ${{ inputs.desktop_menu && 'desktop_menu' || inputs.desktop_play && 'desktop_play' || 'desktop_ui' }}
         GODSPVZ_POSTPLAY_ROUTE: ${{ inputs.desktop_followup && 'desktop_followup' || 'desktop_reload_save' }}
         GODSPVZ_MENU_CASES: ${{ inputs.cases }}
-        GODSPVZ_RECORD_SNIPER: ${{ inputs.cases == 'natural_campaign_earned_rescue' && '1' || '0' }}
+        GODSPVZ_RECORD_SNIPER: ${{ (inputs.cases == 'natural_campaign_earned_rescue' || inputs.cases == 'recorded_parity') && '1' || '0' }}
         GODSPVZ_RESCUE_RECORDED_PLAY: ${{ inputs.rescue_recorded_play && '1' || '0' }}
         GODSPVZ_PLANT_HUD_REGRESSION: ${{ inputs.plant_hud_regression && '1' || '0' }}
         GODSPVZ_ALMANAC_FIXTURE: ${{ inputs.almanac_regression && format('{0}/scripts/actions/fixtures/r28-almanac/PlayerSaves.json', github.workspace) || '' }}
@@ -528,6 +536,22 @@ jobs:
         UNITY="$(cat "$OUT/unity-path.txt")"
         PROJECT="$(cat "$OUT/project-path.txt")"
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
+        if [ "$GODSPVZ_MENU_CASES" = recorded_parity ]; then
+          result=0
+          for scene in R2 R1 almanac; do
+            cases=recorded_parity
+            if [ "$scene" = almanac ]; then cases=r28_armor2_display,r28_skill_display; fi
+            output="$OUT/desktop-parity-$scene"
+            GODSPVZ_PARITY_SCENE="$scene" GODSPVZ_MENU_CASES="$cases" \
+              xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
+              python3 scripts/actions/run_startup_r28_gameplay.py --unity "$UNITY" --project "$PROJECT" --output "$output" || result=$?
+            if [ -f "$output/R1-SNIPER.mp4" ]; then
+              mv "$output/R1-SNIPER.mp4" "$output/$scene.mp4"
+            fi
+            if ! test -s "$output/$scene.mp4"; then result=78; fi
+          done
+          exit "$result"
+        fi
         if [ "$GODSPVZ_GAMEPLAY_ROUTE" = desktop_play ] && [[ "$GODSPVZ_MENU_CASES" = natural_campaign_* ]]; then
           levels="1 2 3 4"
           if [[ "$GODSPVZ_MENU_CASES" = natural_campaign_earned_rescue ]]; then
@@ -661,6 +685,11 @@ jobs:
       with:
         name: STARTUP-R28-DESKTOP-UI
         path: |
+          ${{ runner.temp }}/stage9-startup-r2/desktop-parity-*/*.mp4
+          ${{ runner.temp }}/stage9-startup-r2/desktop-parity-*/*.json
+          ${{ runner.temp }}/stage9-startup-r2/desktop-parity-*/*.jsonl
+          ${{ runner.temp }}/stage9-startup-r2/desktop-parity-*/screens/
+          ${{ runner.temp }}/stage9-startup-r2/evidence/r28-game-parity.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/GAMEPLAY-RESULT.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/HOST-RESULT.json
           ${{ runner.temp }}/stage9-startup-r2/desktop-ui/OS-INPUT-COMMANDS.json

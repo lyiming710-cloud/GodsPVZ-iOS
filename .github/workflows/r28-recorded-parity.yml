@@ -1,0 +1,19 @@
+name: R28 recorded Unity parity
+on:
+  push:
+    branches: [fix/r28-game-parity-20261212]
+    paths:
+      - .github/workflows/r28-recorded-parity.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  record:
+    uses: ./.github/workflows/startup-r28-special-functions.yml
+    with:
+      cases: recorded_parity
+      desktop_ui: true
+      desktop_menu: true
+      almanac_regression: true
+    secrets: inherit

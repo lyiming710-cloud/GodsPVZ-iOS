@@ -962,12 +962,15 @@ public static partial class GodsPVZGameplayAuditR28
         Request(UiPoint(retry),"click the original Restart button after loss");
         Save();
     }
+    // Optional partial is present only in the recorded desktop regression.
+    static partial void TickRecordedParity();
     static void Tick() {
         if(!SessionState.GetBool(Active,false)||report==null)return;
         if(DateTime.UtcNow.Ticks-Int64.Parse(SessionState.GetString(Start,"0"))>TimeSpan.FromSeconds(WallLimit).Ticks){Finish(false,"WALL_TIMEOUT_RETAINED");return;}
         if(!EditorApplication.isPlaying)return;
         if(RescueAudit){TickRescue();return;}
         if(PauseSupportAudit){TickPauseSupport();return;}
+        if(DesktopMenu&&Environment.GetEnvironmentVariable("GODSPVZ_MENU_CASES")=="recorded_parity"){TickRecordedParity();return;}
         if(DesktopMenu){TickMenu();return;}
         try{GodsPVZAttackTraceR28.Capture();Observe();if(CompletePlantHudRegression())return;if(EditorApplication.timeSinceStartup-lastSave>5)Save();if(InputPending())return;var actualBoard=Find("Board");if(actualBoard!=null&&Bool(actualBoard,"isFailed")){HandleGameLoss(actualBoard);return;}}catch(Exception ex){Log("Gameplay observation/input error: "+ex.Message,ex.ToString(),LogType.Error);Finish(false,"PROBE_OR_INPUT_FAILED");return;}
         if(DateTime.UtcNow.Ticks<Int64.Parse(SessionState.GetString(Next,"0")))return;
