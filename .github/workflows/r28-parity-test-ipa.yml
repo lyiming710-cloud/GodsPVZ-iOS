@@ -1,0 +1,13 @@
+name: R28 latest parity unsigned iPad IPA
+'on':
+  push:
+    branches: [fix/r28-game-parity-20261212]
+    paths: [.github/workflows/r28-parity-test-ipa.yml, .github/workflows/startup-r28-diagnostic-ipa.yml]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  unsigned_ipa:
+    uses: ./.github/workflows/startup-r28-diagnostic-ipa.yml
+    secrets: inherit

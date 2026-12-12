@@ -182,14 +182,11 @@ jobs:
       run: |
         set -euo pipefail
         python3 scripts/actions/bind_startup_r28_test_ipa.py --output "$RUNNER_TEMP/stage9-startup-r2" --source "$GITHUB_SHA"
-    - name: Download exact cached R3 archive
-      uses: actions/download-artifact@v4
+    - name: Restore exact R3 from the parity branch cache
+      uses: actions/cache/restore@v4
       with:
-        github-token: ${{ secrets.GITHUB_TOKEN }}
-        repository: lyiming710-cloud/GodsPVZ-iOS
-        run-id: ${{ env.R3_ARCHIVE_RUN_ID }}
-        pattern: Stage9.1-r3-exact-archive
-        merge-multiple: true
+        fail-on-cache-miss: true
+        key: r28-preimport-${{ env.R3_SHA256 }}
         path: ${{ runner.temp }}/stage9-startup-r2/r3-cache
     - name: Reconstruct exact R3 project
       shell: bash
@@ -291,6 +288,11 @@ jobs:
         PY
         rm -f "$PROJECT/Packages/packages-lock.json"
         rm -rf "$OUT/package-bundle" "$OUT/package-closure" "$OUT/package-guid-evidence" "$OUT/base-runtime"
+    - name: Restore the pinned Unity installer used in recorded parity
+      uses: actions/cache/restore@v4
+      with:
+        key: r28-recording-editor-${{ env.EDITOR_SHA256 }}
+        path: ${{ runner.temp }}/stage9-startup-r2/Unity-China-2022.3.44f1c1.tar.xz
     - name: Download and reconstruct the exact Unity China Editor
       shell: bash
       run: |
@@ -300,7 +302,10 @@ jobs:
         ROOT="$OUT/editor-root"
         ARCHIVE="$OUT/Unity-China-2022.3.44f1c1.tar.xz"
         mkdir -p "$ROOT"
-        bash scripts/actions/fetch_startup_r28_editor.sh "$ARCHIVE" "$EDITOR_SHA256"
+        if [ ! -f "$ARCHIVE" ]; then
+          bash scripts/actions/fetch_startup_r28_editor.sh "$ARCHIVE" "$EDITOR_SHA256"
+        fi
+        echo "$EDITOR_SHA256  $ARCHIVE" | sha256sum -c -
         sha256sum "$ARCHIVE" | awk '{print $1}' > "$E/editor-sha256.txt"
         tar -xJf "$ARCHIVE" -C "$ROOT"
         rm -f "$ARCHIVE"
@@ -793,7 +798,7 @@ jobs:
     - name: Upload Unsigned IPA Artifact
       uses: actions/upload-artifact@v4
       with:
-        name: GodsPVZ_1.0.2_R28_plant_drag_unsigned_test_ipa
+        name: GodsPVZ_1.0.2_R28_parity_unsigned_test_ipa
         path: ${{ runner.temp }}/ipa-output/*.ipa
         retention-days: 90
         if-no-files-found: error
