@@ -569,7 +569,8 @@ jobs:
           case "$RECORDING_SUITE" in
             snow) scenes=(R2) ;;
             controls) scenes=(controls garden) ;;
-            all) scenes+=(controls garden) ;;
+            viking) scenes=(viking) ;;
+            all) scenes+=(controls garden viking) ;;
             *) exit 64 ;;
           esac
           for scene in "${scenes[@]}"; do

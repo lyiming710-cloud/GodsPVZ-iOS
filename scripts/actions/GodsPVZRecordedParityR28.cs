@@ -30,6 +30,7 @@ public static partial class GodsPVZGameplayAuditR28
     static string ParityGrid(object o) => F(o,"gridX")+","+F(o,"gridY");
     static string ParityPos(object o) => F(o,"fX")+","+F(o,"fY")+","+F(o,"fZ");
     static void ParitySample() {
+        if(Viking)SampleViking();
         if(ExtraControls&&!cherryOwned) {
             var live=ParityPlant(2);
             var hp=Read(live,"UI_HP") as GameObject;
@@ -166,6 +167,90 @@ public static partial class GodsPVZGameplayAuditR28
         world.y=Number(z,"fY")+Number(z,"fH")*.30f;
         ScreenPoint(world,out var pt);
         return pt;
+    }
+    static bool Viking => Environment.GetEnvironmentVariable("GODSPVZ_PARITY_SCENE")=="viking";
+    const string Wine="pT_chomperviking_barrelsPoint",PendingWine="pT_chomperviking_devourPoint";
+    static string lastBite="";
+    static float maxPending;
+    static void SampleViking() {
+        var p=ParityPlant(6);
+        if(p==null)return;
+        float pending=Number(p,PendingWine);
+        maxPending=Math.Max(maxPending,pending);
+        var state="hp="+F(p,"healthPoint")+" pending="+pending+" wine="+F(p,Wine)+" devour="+F(p,"pC_chomperviking_devour")+
+            " skill="+F(p,"skillOngoing")+" uses="+F(p,"numOfSkillBeenUsed");
+        if(state!=lastBite) {
+            Event("VIKING",Instance(p),0,0,state);
+            lastBite=state;
+        }
+    }
+    static string VikingBuff(MonoBehaviour p,out float attack,out float speed) {
+        var buffs=Read(p,"buffManager");
+        attack=Convert.ToSingle(Call(buffs,"GetIncrement",1f,"Atk"));
+        speed=Convert.ToSingle(Call(buffs,"GetIncrement",1f,"As"));
+        return "atk="+attack+" as="+speed+" base="+F(p,"attackPoint")+" effective="+
+            p.GetType().GetMethod("GetATK",BF).Invoke(p,null)+" rate="+p.GetType().GetMethod("GetAS",BF).Invoke(p,null);
+    }
+    static IEnumerable<double> VikingRun(MonoBehaviour board,MonoBehaviour drag) {
+        // R-1 column 9 contains an unarmored flag zombie next to the peas.
+        // Use real attack acquisition and animation events; never supply a target or set wine.
+        foreach(double w in WaitForParityCard(6))yield return w;
+        foreach(var z in All("Zombie").Where(z=>Int(z,"gridY")==2))
+            Event("VIKING_ROW",Instance(z),0,0,"id="+F(z,"ID")+" cell="+ParityGrid(z)+" hp="+F(z,"healthPoint")+" armor="+F(z,"armor1Type")+"/"+F(z,"armor2Type"));
+        foreach(double w in ParityDrag(board,drag,6,9,2,false,false))yield return w;
+        var p=ParityPlant(6);
+        if(p==null){CheckNow("viking_on_board",false,"no Viking after drag");yield break;}
+        var skill=Read(p,"skill");
+        var tuning=(float[])Read(skill,"value_float");
+        string baseline=VikingBuff(p,out float a0,out float s0);
+        ParityMark("viking_spawn",baseline+" order="+F(p,"order")+" skill="+F(skill,"name")+" duration="+F(skill,"duration")+
+            " expected="+tuning[0]+"/"+tuning[1]);
+        for(int i=0;i<40&&p!=null&&Number(p,Wine)<=0;i++)yield return .25;
+        if(p==null){CheckNow("viking_wait_for_barrel",false,"plant died before storage");yield break;}
+        float stored=Number(p,Wine);
+        string result="peak pending="+maxPending+" stored="+stored+" remaining pending="+Number(p,PendingWine);
+        ParityMark("first_drink",result);
+        CheckNow("swallow_stores_wine",maxPending>0&&Math.Abs(stored-Math.Min(maxPending,2*Number(p,"maxHealthPoint")))<.02f&&Number(p,PendingWine)==0,result);
+        if(stored>20) {
+            var damage=Activator.CreateInstance(TypeNamed("Damage"),true);
+            FixtureSet(damage,"damagePoint",Math.Min(stored*.5f,100f));
+            Event("CONTROLLED_FATAL_HIT",Instance(p),0,0,"hp="+F(p,"healthPoint")+" -> 1, input="+F(damage,"damagePoint")+" wine="+stored);
+            report.unit_update_or_damage_called_by_probe=true;
+            FixtureSet(p,"healthPoint",1f);
+            Call(p,"TakeDamage",damage,null);
+            float hp=Number(p,"healthPoint");
+            Event("VIKING_BEFORE_UPDATE",Instance(p),0,0,"hp="+hp+" expected after="+Math.Min(Number(p,"maxHealthPoint"),hp+stored));
+            for(int frame=0;frame<8&&p!=null&&Number(p,Wine)>0;frame++)yield return .01;
+            var live=ParityPlant(6);
+            string outcome="same="+ReferenceEquals(p,live)+" hp="+F(live,"healthPoint")+" remaining="+F(live,Wine);
+            CheckNow("wine_saves_same_plant",hp<0&&live!=null&&ReferenceEquals(live,p)&&Number(live,Wine)==0&&Number(live,"healthPoint")>0,outcome);
+            ParityMark("viking_recovered",outcome);
+        } else CheckNow("fatal_setup",false,"not enough wine, no injected barrel");
+        if(p==null)yield break;
+        yield return .65;
+        if(Int(skill,"chargedLayer")==0) {
+            float elapsed=Number(skill,"maxChargeTicking")-Number(skill,"chargeTicking")+.1f;
+            Event("CONTROLLED_CHARGE",Instance(p),0,0,"elapsed="+elapsed);
+            Call(p,"SkillTryCharging",elapsed);
+        }
+        Call(board,"Unfold_DetailPage",p,true);
+        yield return .85;
+        int before=Int(p,"numOfSkillBeenUsed");
+        Call(Find("Plant_DetaiPage"),"Trigger_PlantSkill");
+        yield return 1;
+        if(p==null){CheckNow("viking_skill",false,"plant removed");yield break;}
+        string effect=VikingBuff(p,out float a1,out float s1);
+        ParityMark("viking_active",effect+" uses="+F(p,"numOfSkillBeenUsed"));
+        CheckNow("viking_both_buffs",Int(p,"numOfSkillBeenUsed")==before+1&&Bool(p,"skillOngoing")&&
+            Math.Abs(a1-a0-tuning[0])<.0001f&&Math.Abs(s1-s0-tuning[1])<.0001f,effect);
+        if(Bool(board,"onDetailPage"))Call(board,"Fold_DetailPage",true,true);
+        for(int i=0;i<120&&p!=null&&Bool(p,"skillOngoing");i++)yield return .4;
+        yield return .9;
+        if(p==null){CheckNow("viking_skill_expiry",false,"died before expiry");yield break;}
+        string ended=VikingBuff(p,out float a2,out float s2);
+        CheckNow("viking_skill_expiry",!Bool(p,"skillOngoing")&&Math.Abs(a2-a0)<.0001f&&Math.Abs(s2-s0)<.0001f,ended);
+        ParityMark("viking_expired",ended);
+        yield return 1;
     }
     static IEnumerable<double> WaitForParityCard(int id) {
         var card=ParityCard(id);
@@ -329,7 +414,7 @@ public static partial class GodsPVZGameplayAuditR28
         Call(prep,"SeedChoose");
         yield return 1;
         var chooser=Find("SeedChooserScreen");
-        foreach(int id in Garden?new[]{7,1,3,4,5,6}:new[]{7,0,2,4}) {
+        foreach(int id in Viking?new[]{7,6}:Garden?new[]{7,1,3,4,5,6}:new[]{7,0,2,4}) {
             var card=All("Card_Choose").FirstOrDefault(c=>Int(c,"plantID")==id&&Read(c,"seedChooserScreen")!=null);
             if(card!=null&&!Bool(card,"isChosen"))Call(card,"ChooseThis");
             yield return .25;
@@ -390,6 +475,10 @@ public static partial class GodsPVZGameplayAuditR28
         for(int wait=0;wait<24&&Int(ParityCard(7),"cardState")!=2;wait++)yield return .3;
         ObserveBank();
         ParityMark("start_bank",String.Join(",",All("Card").Select(c=>F(c,"cardPlantType")+"/"+F(c,"cardDeviceType"))));
+        if(Viking) {
+            foreach(double wait in VikingRun(board,drag))yield return wait;
+            yield break;
+        }
         if(Garden||ExtraControls) {
             var scene=Garden?GardenRun(board,drag):ExtraControlRun(board,drag,host);
             foreach(double wait in scene)yield return wait;

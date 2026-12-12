@@ -10,7 +10,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [all, snow, controls]
+        options: [all, snow, controls, viking]
         default: all
 permissions:
   contents: read
@@ -23,5 +23,5 @@ jobs:
       desktop_ui: true
       desktop_menu: true
       almanac_regression: true
-      recording_suite: ${{ inputs.suite || 'controls' }}
+      recording_suite: ${{ inputs.suite || 'viking' }}
     secrets: inherit
