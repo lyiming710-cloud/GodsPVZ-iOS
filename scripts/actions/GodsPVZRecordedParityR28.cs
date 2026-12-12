@@ -82,7 +82,7 @@ public static partial class GodsPVZGameplayAuditR28
                 report.limits.Add("No physical touch, unlock or fair-play result. Bolt/HP timestamps alone do not establish causality.");
                 paritySteps=ParityRun().GetEnumerator();
             }
-            if(now-parityStarted>225)throw new TimeoutException("Parity scene exceeded 225s");
+            if(now-parityStarted>(Viking?520:225))throw new TimeoutException("Parity scene exceeded recording budget");
             if(report.board_started)ParitySample();
             if(InputPending()||now<parityDue)return;
             if(paritySteps.MoveNext())parityDue=now+paritySteps.Current;
@@ -177,6 +177,13 @@ public static partial class GodsPVZGameplayAuditR28
         if(p==null)return;
         float pending=Number(p,PendingWine);
         maxPending=Math.Max(maxPending,pending);
+        var animator=(Animator)Read(p,"animator");
+        if(animator!=null&&animator.isActiveAndEnabled) {
+            var s=animator.GetCurrentAnimatorStateInfo(0);
+            string tag=s.IsName("devour")?"devour":s.IsName("attack")?"attack":s.IsName("idle")?"idle":s.shortNameHash.ToString();
+            Event("CHEW_ANIMATION",Instance(p),0,0,tag+" normalized="+s.normalizedTime+" dt="+Time.deltaTime+
+                " elapsed="+Time.time+" active="+F(p,"active")+" remaining="+F(p,"skillRemainTime"));
+        }
         var state="hp="+F(p,"healthPoint")+" pending="+pending+" wine="+F(p,Wine)+" devour="+F(p,"pC_chomperviking_devour")+
             " skill="+F(p,"skillOngoing")+" uses="+F(p,"numOfSkillBeenUsed");
         if(state!=lastBite) {
@@ -192,6 +199,16 @@ public static partial class GodsPVZGameplayAuditR28
             p.GetType().GetMethod("GetATK",BF).Invoke(p,null)+" rate="+p.GetType().GetMethod("GetAS",BF).Invoke(p,null);
     }
     static IEnumerable<double> VikingRun(MonoBehaviour board,MonoBehaviour drag) {
+        // The two original attack transitions are at .90 and 1.00. Avoid
+        // crossing both in a single software-rendered frame during this probe.
+        float original=Time.maximumDeltaTime;
+        Event("CONTROLLED_STEP",0,0,0,"max step "+original+" -> 0.05 in the recording only");
+        Time.maximumDeltaTime=.05f;
+        try {
+            foreach(double wait in ObserveViking(board,drag))yield return wait;
+        } finally { Time.maximumDeltaTime=original; }
+    }
+    static IEnumerable<double> ObserveViking(MonoBehaviour board,MonoBehaviour drag) {
         // R-1 column 9 contains an unarmored flag zombie next to the peas.
         // Use real attack acquisition and animation events; never supply a target or set wine.
         foreach(double w in WaitForParityCard(6))yield return w;
@@ -205,7 +222,8 @@ public static partial class GodsPVZGameplayAuditR28
         string baseline=VikingBuff(p,out float a0,out float s0);
         ParityMark("viking_spawn",baseline+" order="+F(p,"order")+" skill="+F(skill,"name")+" duration="+F(skill,"duration")+
             " expected="+tuning[0]+"/"+tuning[1]);
-        for(int i=0;i<40&&p!=null&&Number(p,Wine)<=0;i++)yield return .25;
+        float limit=Time.time+10f;
+        while(p!=null&&Number(p,Wine)<=0&&Time.time<limit&&!Bool(board,"isFinished"))yield return .05;
         if(p==null){CheckNow("viking_wait_for_barrel",false,"plant died before storage");yield break;}
         float stored=Number(p,Wine);
         string result="peak pending="+maxPending+" stored="+stored+" remaining pending="+Number(p,PendingWine);
@@ -244,7 +262,12 @@ public static partial class GodsPVZGameplayAuditR28
         CheckNow("viking_both_buffs",Int(p,"numOfSkillBeenUsed")==before+1&&Bool(p,"skillOngoing")&&
             Math.Abs(a1-a0-tuning[0])<.0001f&&Math.Abs(s1-s0-tuning[1])<.0001f,effect);
         if(Bool(board,"onDetailPage"))Call(board,"Fold_DetailPage",true,true);
-        for(int i=0;i<120&&p!=null&&Bool(p,"skillOngoing");i++)yield return .4;
+        limit=Time.time+Number(skill,"duration")+1;
+        while(p!=null&&Bool(p,"skillOngoing")&&Time.time<limit&&!Bool(board,"isFinished"))yield return .25;
+        if(Bool(board,"isFinished")&&p!=null&&Bool(p,"skillOngoing")){
+            CheckNow("uninterrupted_skill_window",false,"level finished with "+F(p,"skillRemainTime")+" skill seconds remaining");
+            yield break;
+        }
         yield return .9;
         if(p==null){CheckNow("viking_skill_expiry",false,"died before expiry");yield break;}
         string ended=VikingBuff(p,out float a2,out float s2);
@@ -464,6 +487,14 @@ public static partial class GodsPVZGameplayAuditR28
             yield return .55;
         } while(board==null||!Bool(board,"gameStart")||Bool(board,"gamePause")||Bool(board,"cardBankHidden"));
         report.board_started=true;
+        if(Viking) {
+            // This single-plant scene needs the full 15 s skill window. Only
+            // delay the initial formation outside row 2 in this disposable copy.
+            foreach(var z in All("Zombie").Where(z=>Int(z,"gridY")!=2)) {
+                Event("CONTROLLED_LANE_WAIT",Instance(z),0,0,"outside target row, wait="+F(z,"waitingTime")+" -> 60");
+                FixtureSet(z,"waitingTime",60f);
+            }
+        }
         var sun=Read(board,"sunManager");
         Event("CONTROLLED_SUN",0,0,0,F(sun,"sunPoint")+" -> 3800 for placement isolation");
         FixtureSet(sun,"sunPoint",3800);
