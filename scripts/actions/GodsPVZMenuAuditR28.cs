@@ -278,6 +278,46 @@ public static partial class GodsPVZGameplayAuditR28
             " description="+description+" locks="+String.Join(",",shownLocks));
     });
 
+    static void CheckLevelDigits(string field,int level) {
+        var label=Read(PlantDetail(),field);
+        var info=Property(label,"textInfo");
+        var chars=(Array)Read(info,"characterInfo");
+        var atlas=(Texture2D)Property(Property(label,"font"),"atlasTexture");
+        string rendered=String.Concat(Enumerable.Range(0,Int(info,"characterCount"))
+            .Select(i=>chars.GetValue(i)).Where(c=>Bool(c,"isVisible")).Select(c=>F(c,"character")));
+        CheckNow("menu_"+field+"_"+level,Visible(label)&&rendered==level.ToString()&&
+            Int(info,"lineCount")==1&&atlas.format==TextureFormat.Alpha8,
+            field+" text="+Property(label,"text")+" glyphs="+rendered+" lines="+Int(info,"lineCount")+
+            " atlas="+atlas.name+" "+atlas.format);
+    }
+
+    static void AddLevelDigitCase(List<MenuCase> plan) {
+        // Modify only the in-memory plant in the isolated R28Unlock scene.
+        // Reopen the same mortar card. Never press the purchase button.
+        var steps=new List<Action>{Tap("AlmanacOnclick","MainUIController"),Tap("OpenPlantHome","AlmanacUIController")};
+        foreach(int level in new[]{27,24,30}) {
+            int preview=level==24?27:30;
+            steps.Add(()=>{
+                var saved=SavedPlant(CurrentSave(),4);
+                FixtureSet(saved,"order",2);
+                FixtureSet(saved,"level",level);
+            });
+            steps.Add(OpenAlmanacPlant(4));
+            steps.Add(()=>{
+                var page=PlantDetail();
+                page.GetType().GetMethod("SetLevelUpPreview",BF).Invoke(page,new object[]{preview});
+            });
+            steps.Add(ObserveMenu("digits-"+level+"-to-"+preview,()=>{
+                CheckLevelDigits("levelText",level);
+                CheckLevelDigits("targetLevlText",preview);
+            }));
+            steps.Add(Tap("ClosePlantDetial","AlmanacUIController"));
+        }
+        steps.Add(PathTap("/PlantHome/Return"));
+        steps.Add(Tap("ReturnMain","AlmanacUIController"));
+        plan.Add(new MenuCase{Name="r28_level_digits",Steps=steps.ToArray()});
+    }
+
     static void AddSkillDisplayCase(List<MenuCase> plan) {
         var close=Tap("ClosePlantDetial","AlmanacUIController");
         plan.Add(new MenuCase{Name="r28_skill_display",Steps=new[]{
@@ -321,6 +361,7 @@ public static partial class GodsPVZGameplayAuditR28
     static List<MenuCase> BuildMenuPlan() {
         var plan=new List<MenuCase>();
         if(!String.IsNullOrEmpty(AlmanacFixture)) {
+            AddLevelDigitCase(plan);
             AddSkillDisplayCase(plan);
             AddArmor2DisplayCase(plan);
             return plan;

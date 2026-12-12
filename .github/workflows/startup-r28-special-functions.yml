@@ -570,12 +570,14 @@ jobs:
             snow) scenes=(R2) ;;
             controls) scenes=(controls garden) ;;
             viking) scenes=(viking) ;;
+            digits) scenes=(digits) ;;
             all) scenes+=(controls garden viking) ;;
             *) exit 64 ;;
           esac
           for scene in "${scenes[@]}"; do
             cases=recorded_parity
             if [ "$scene" = almanac ]; then cases=r28_armor2_display,r28_skill_display; fi
+            if [ "$scene" = digits ]; then cases=r28_level_digits; fi
             output="$OUT/desktop-parity-$scene"
             GODSPVZ_PARITY_SCENE="$scene" GODSPVZ_MENU_CASES="$cases" \
               xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
