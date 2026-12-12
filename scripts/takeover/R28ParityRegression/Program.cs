@@ -8,6 +8,10 @@ using C = Mono.Cecil;
 // Do not translate branches, float arithmetic, exception clauses or locals.
 static class Replay {
     static Type Scope(C.TypeReference t) => t.FullName switch {
+        "System.IntPtr"=>typeof(IntPtr), "System.Object"=>typeof(object), "Zombie[]"=>typeof(Zombie[]),
+        "System.NullReferenceException"=>typeof(NullReferenceException),
+        "System.Collections.Generic.List`1<Plant>"=>typeof(List<Plant>),
+        "System.Collections.Generic.List`1/Enumerator<Plant>"=>typeof(List<Plant>.Enumerator),
         "System.Single"=>typeof(float), "System.Int32"=>typeof(int), "System.Boolean"=>typeof(bool),
         "UnityEngine.Object"=>typeof(EngineObject), "UnityEngine.Component"=>typeof(Component),
         "System.IDisposable"=>typeof(IDisposable), "System.MathF"=>typeof(MathF),
@@ -22,13 +26,14 @@ static class Replay {
     static int Remap(DynamicILInfo info,object op) {
         if(op is C.TypeReference t)return info.GetTokenFor(Scope(t).TypeHandle);
         var m=(C.MemberReference)op;
-        if(m.DeclaringType.FullName=="System.Math") {
-            var arg=m.Name=="Sign"?new[]{typeof(float)}:new[]{typeof(int),typeof(int)};
-            return info.GetTokenFor(typeof(Math).GetMethod(m.Name,arg).MethodHandle);
+        if(m.DeclaringType.FullName is "System.Math" or "System.MathF") {
+            var arg=((C.MethodReference)m).Parameters.Select(p=>Scope(p.ParameterType)).ToArray();
+            var math=m.DeclaringType.Name=="Math"?typeof(Math):typeof(MathF);
+            return info.GetTokenFor(math.GetMethod(m.Name,arg).MethodHandle);
         }
         var type=Scope(m.DeclaringType);
         if(op is C.FieldReference)return info.GetTokenFor(type.GetField(m.Name).FieldHandle,type.TypeHandle);
-        MethodBase method=m.Name==".ctor"?type.GetConstructors().Single():type.GetMethod(m.Name);
+        MethodBase method=m.Name==".ctor"?type.GetConstructors().Single(c=>c.GetParameters().Length==((C.MethodReference)m).Parameters.Count):type.GetMethod(m.Name);
         return info.GetTokenFor(method.MethodHandle,type.TypeHandle);
     }
     public static T Load<T>(string dll,int rid) where T:Delegate {
@@ -44,6 +49,8 @@ static class Replay {
         info.SetLocalSignature(locals.GetSignature());
         var bytes=pe.GetMethodBody(m.RVA).GetILBytes();
         foreach(var i in m.Body.Instructions) {
+            if(i.OpCode==C.Cil.OpCodes.Ldstr)
+                BitConverter.GetBytes(info.GetTokenFor((string)i.Operand)).CopyTo(bytes,i.Offset+i.OpCode.Size);
             if(i.Operand is C.MemberReference)
                 BitConverter.GetBytes(Remap(info,i.Operand)).CopyTo(bytes,i.Offset+i.OpCode.Size);
         }
@@ -59,8 +66,18 @@ static class Replay {
     }
 }
 
-class Element { public float point=10; public int type=0; }
+class Element {
+    public float point=10; public int type=0;
+    public Element(){}
+    public Element(int t,float n,Damage source,bool active){type=t;point=n;}
+}
 class Damage {
+    public bool anti_air_able,anti_submarine_able,noResidue;
+    public int camp,damageAttribute;
+    public Plant sourcePlant;
+    public Board board;
+    public float penetrationVigour,stiffnessTime;
+    public void AddElement(Element e)=>elements.Add(e);
     public float damagePoint=100;
     public bool acrossArmor1,acrossArmor2;
     public List<Element> elements=new(){new Element()};
@@ -76,6 +93,7 @@ class ElementManager {
 class EngineObject {
     public bool destroyed;
     public static bool op_Implicit(EngineObject value)=>value!=null&&!value.destroyed;
+    public static bool op_Equality(EngineObject a,EngineObject b)=>!op_Inequality(a,b);
     public static bool op_Inequality(EngineObject a,EngineObject b)=>a!=b&&(op_Implicit(a)||op_Implicit(b));
 }
 class Component:EngineObject {
@@ -89,7 +107,7 @@ class GameObject {
     public void SetActive(bool visible)=>activeSelf=visible;
     public Transform transform{get;}=new();
 }
-struct Vector3(float x,float y,float z) {public float x=x,y=y,z=z;}
+struct Vector3(float x,float y,float z) {public float x=x,y=y,z=z;public static Vector3 zero=>default;}
 struct Color(float r,float g,float b,float a) {public float r=r,g=g,b=b,a=a;}
 record struct Vector2(float x,float y);
 class Sprite {}
@@ -112,6 +130,9 @@ class TMP_UiFrameRateCounter {
 }
 class BoardConfig {public Vector3 GetGridPosition(int x,int y)=>new(x*114,y*88,7);}
 class Board:EngineObject {
+    public ProjectileManager projectileManager=new();
+    public Dictionary<(int,int),Grid> cells=new();
+    public Grid GetGrid(int x,int y)=>cells.GetValueOrDefault((x,y));
     public ZombieManager zombieManager=new();
     public BoardConfig boardConfig=new();
     public bool gameStart=true,gamePause=false;
@@ -121,7 +142,7 @@ class MouseManager {
     public Plant plantPrefabOnHand=new(),plantPrefabPreview=new();
     public int GridX=3,GridY=2;
 }
-class Plant:Component {
+partial class Plant:Component {
     public Board board=new();
     public bool isOnField=true,active=true,isSleep=false,legal=true;
     public int ID=2,state=1,updated=0;
@@ -133,6 +154,10 @@ class Plant:Component {
 }
 class ZombieManager {public List<Zombie> zombieList=new();}
 class Projectile:Component {
+    public Vector3 start;
+    public Damage payload;
+    public void Initial(Vector3 origin,Vector3 v,Vector3 a,float h,int index,Plant owner)=>start=origin;
+    public void SetDamage(Damage d,int side)=>payload=d;
     public int ID,camp=1;
     public float fW=10,fD=10,fX=0,fY=0,fZ=70,fH=20;
     public Vector3 previousPosition=default;
@@ -141,6 +166,9 @@ class Projectile:Component {
     public void Collision_Zombie(Zombie z)=>victim=z;
 }
 class Zombie:Component {
+    public float healthPoint;
+    public int armor2Type;
+    public bool ashes;
     public int camp=2;
     public float fW=50,fD=30,fX=0,fY=0,fZ=0,fH=90;
     public bool allowed=true;
@@ -188,6 +216,7 @@ static class Program {
     static void Must(bool b,string name) {if(!b)throw new Exception(name);}
     static void Main(string[] args) {
         var (baseline,current)=(args[0],args[1]);
+        TalentCases.Run(baseline,current);
         foreach(var rid in new[]{0x45C,0x45E}) {
             var old=Replay.Load<Func<Zombie,Damage,Projectile,bool>>(baseline,rid);
             var apply=Replay.Load<Func<Zombie,Damage,Projectile,bool>>(current,rid);

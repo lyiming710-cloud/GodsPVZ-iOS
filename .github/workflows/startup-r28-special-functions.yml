@@ -471,7 +471,7 @@ jobs:
               for patch in plant_drag prepare_team spawn skill_input hit_and_slots game_parity; do
                 DESKTOP_DLL="$(python3 "scripts/actions/restore_startup_r28_${patch}.py" --project "$PROJECT" --evidence "$OUT/evidence")"
               done
-              test "$DESKTOP_DLL" = "e5c6c7b1453fb9af0e186ea5fa367a3cb5587ed8d69025f8575962e1f6bb64ca"
+              test "$DESKTOP_DLL" = "5e9884924d7f8dadbfa5d1154e605a1d4c2c915610f3753022206a06e2171a55"
               python3 scripts/actions/restore_startup_r28_confirm_atlas.py --project "$PROJECT"
               cp scripts/actions/GodsPVZRecordedParityR28.cs "$PROJECT/Assets/Editor/"
               cp scripts/actions/GodsPVZTouchFrameR28.cs "$PROJECT/Assets/GodsPVZRuntime/"
@@ -568,8 +568,8 @@ jobs:
           scenes=(R2 R1 almanac)
           case "$RECORDING_SUITE" in
             snow) scenes=(R2) ;;
-            controls) scenes=(controls) ;;
-            all) scenes+=(controls) ;;
+            controls) scenes=(controls garden) ;;
+            all) scenes+=(controls garden) ;;
             *) exit 64 ;;
           esac
           for scene in "${scenes[@]}"; do

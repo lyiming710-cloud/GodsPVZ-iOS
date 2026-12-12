@@ -1,0 +1,124 @@
+// Method replay only. Capture calls at the boundary with the Unity scene.
+class PlantManager { public List<Plant> plants=new(); }
+class ProjectileManager {
+    public List<Projectile> spawned=new();
+    public Projectile CrateNewProjectile(int id) {
+        var p=new Projectile{ID=id};
+        spawned.Add(p);
+        return p;
+    }
+}
+class Grid { public Plant plant_bottom,plant_common,plant_sheath,plant_top; }
+class Skill { public int ID=1; public void Awake(Plant p,Zombie z,Projectile shot,Damage d){} }
+class Buff { public string name; public int buffType; public float duration; }
+class StatsIncreased(string stat,float value,bool relative):Buff {
+    public string key=stat; public float amount=value; public bool percent=relative;
+}
+class BuffManager {
+    public List<Buff> added=new();
+    public void AddBuff(Buff b)=>added.Add(b);
+    public float GetIncrement(float n,string stat)=>0;
+}
+partial class Plant {
+    public int order,plantType,elementLv,clique,GridX=3,GridY=3,camp=1;
+    public bool skillOngoing,pC_chomperviking_devour,isDied;
+    public float healthPoint=1000,maxHealthPoint=1000,attackIntervalCountdown=10,defensePoint,flash_Time,flash_Brightness;
+    public float pT_chomperviking_barrelsPoint,pT_chomperviking_devourPoint;
+    public Skill skill=new();
+    public PlantManager plantManager=new();
+    public BuffManager buffManager=new();
+    public ElementManager elementManager;
+    public int taunts;
+    public float GetATK()=>100;
+    public void GetDamageRange(Damage d,Projectile p,int id,int special){}
+    public Damage GetDamage(Projectile p,int id,int special)=>TalentCases.hit(this,p,id,special);
+    public void PC_NutknightTaunt()=>taunts++;
+    public void PC_SSI_KillEvent(Zombie target)=>throw new InvalidOperationException("unexpected sword dispatch");
+    public void PC_ChompervikingUpdateBarrels(){}
+    public void Healed(float amount,Plant source)=>healthPoint+=amount;
+}
+static class TalentCases {
+    public static Func<Plant,Projectile,int,int,Damage> hit;
+    static int checks;
+    static void Test(bool b,string key){if(!b)throw new Exception(key);checks++;}
+    static bool Near(float a,float b)=>Math.Abs(a-b)<.001f;
+    public static void Run(string oldDll,string dll) {
+        hit=Replay.Load<Func<Plant,Projectile,int,int,Damage>>(dll,0x36D);
+        var kill=Replay.Load<Action<Plant,Zombie>>(dll,0x37C);
+        var pea=new Plant{plantType=0,ID=0};
+        Test(hit(pea,null,-1,0).acrossArmor2,"sniper armor bypass");
+        kill(pea,new Zombie());
+        Test(pea.attackIntervalCountdown==10,"unpromoted kill");
+        pea.order=1;kill(pea,new Zombie());
+        Test(pea.attackIntervalCountdown==6,"sniper next shot");
+        var heal=Replay.Load<Action<Plant>>(dll,0x394);
+        var sun=new Plant{ID=1,order=1};
+        var cells=sun.board.cells;
+        for(int x=1;x<=5;x++)for(int y=1;y<=5;y++)
+            cells[(x,y)]=new Grid{plant_common=new Plant(),plant_top=new Plant(),plant_bottom=new Plant(),plant_sheath=new Plant()};
+        heal(sun);
+        foreach(var ((x,y),cell) in cells)
+            foreach(var receiver in new[]{cell.plant_bottom,cell.plant_common,cell.plant_sheath,cell.plant_top})
+                Test(Near(receiver.healthPoint,Math.Abs(x-3)<=1&&Math.Abs(y-3)<=1?1120:1000),"sunflower heal bounds");
+        var cherry=new Plant{ID=2,plantType=2};
+        var ash=new Zombie{ashes=true,fX=11,fY=18};
+        var bombs=cherry.board.projectileManager.spawned;
+        kill(cherry,ash);cherry.order=1;kill(cherry,new Zombie());
+        Test(bombs.Count==0,"cherry requires rank and ashes");
+        kill(cherry,ash);
+        var bomb=bombs.Single();
+        Test(bomb.ID==28&&bomb.start.x==11&&bomb.start.y==38&&Near(bomb.payload.damagePoint,20)&&bomb.payload.damageAttribute==3,"cherry secondary damage");
+        var start=Replay.Load<Action<Plant>>(dll,0x39A);
+        var nut=new Plant{ID=3};
+        start(nut);Test(nut.taunts==0,"unpromoted taunt");
+        nut.order=1;start(nut);Test(nut.taunts==1,"planting taunt");
+        var shot=new Projectile();
+        var potato=new Plant{ID=4};
+        Test(hit(potato,shot,0,0).stiffnessTime==0,"unpromoted mortar");
+        potato.order=1;
+        Test(hit(potato,shot,0,0).stiffnessTime==1,"mortar shell");
+        var boom=hit(potato,null,-1,0);
+        Test(boom.stiffnessTime==5&&Near(boom.damagePoint,800),"mortar explosion");
+        var ice=new Plant{ID=5,elementLv=1};
+        Test(Near(hit(ice,shot,1,0).elements.Last().point,250),"ice baseline");
+        ice.order=1;
+        Test(Near(hit(ice,shot,1,0).elements.Last().point,350),"ice promoted");
+        ice.elementLv=2;
+        var icicle=hit(ice,shot,20,0);
+        Test(Near(icicle.elements.Last().point,630)&&Near(icicle.damagePoint,120)&&icicle.penetrationVigour==15,"icicle");
+        var classify=Replay.Load<Action<Plant,List<Zombie>,List<Zombie>,Zombie,Damage>>(dll,0x3AA);
+        var eater=new Plant{ID=6,order=1};
+        var bites=new List<Zombie>();var meals=new List<Zombie>();
+        foreach(var z in new[]{new Zombie{healthPoint=700},new Zombie{healthPoint=699},new Zombie{healthPoint=200,armor2Type=1}})
+            classify(eater,bites,meals,z,new Damage());
+        Test(bites.Count==2&&meals.Single().healthPoint==699,"devour boundary");
+        eater.pT_chomperviking_barrelsPoint=1900;eater.pT_chomperviking_devourPoint=250;
+        Replay.Load<Action<Plant>>(dll,0x381)(eater);
+        Test(eater.pT_chomperviking_barrelsPoint==2000&&eater.pT_chomperviking_devourPoint==0,"barrel cap");
+        var dies=Replay.Load<Func<Plant,bool>>(dll,0x35D);
+        eater.healthPoint=-50;
+        Test(!dies(eater)&&eater.healthPoint==1950&&eater.pT_chomperviking_barrelsPoint==0,"barrel release to healing boundary");
+        var trigger=Replay.Load<Action<Plant>>(dll,0x3B8);
+        var bow=new Plant{ID=7,order=1};
+        var other=new Plant{ID=7};
+        pea.plantManager.plants.AddRange(new[]{bow,other,pea});
+        pea.clique=2;trigger(pea);
+        Test(bow.buffManager.added.Count==0,"other faction");
+        pea.clique=1;trigger(pea);
+        var buff=(StatsIncreased)bow.buffManager.added.Single();
+        Test(other.buffManager.added.Count==0&&pea.buffManager.added.Count==0&&buff.key=="As"&&buff.amount==.15f&&buff.duration==10&&buff.percent,"crossbow buff");
+        Test(hit(bow,shot,24,0).penetrationVigour==20&&hit(bow,shot,25,0).penetrationVigour==20,"crossbow");
+        var old=Replay.Load<Func<Plant,float,float>>(oldDll,0x379);
+        var reduction=Replay.Load<Func<Plant,float,float>>(dll,0x379);
+        var hurt=Replay.Load<Action<Plant,Damage,Projectile>>(dll,0x3B3);
+        foreach(int id in new[]{49,7})foreach(int rank in new[]{0,1,3})foreach(bool active in new[]{false,true}) {
+            var plant=new Plant{ID=id,order=rank,skillOngoing=active,elementManager=new()};
+            float expected=id==49&&rank>0&&!active?70:100;
+            Test(old(plant,100)==0,"old reduction control");
+            Test(reduction(plant,100)==expected,"standalone reduction");
+            hurt(plant,new Damage(),null);
+            Test(plant.healthPoint==1000-expected,"inlined reduction once");
+        }
+        Console.WriteLine($"PASS {checks} talent checks including 100 sunflower layer/cell checks and 12 old reduction controls");
+    }
+}

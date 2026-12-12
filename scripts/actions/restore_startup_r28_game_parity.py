@@ -383,6 +383,18 @@ def preview_plant():
     return b.label("done").op(RET).bytes()
 
 
+def final_damage_reduction():
+    # PC 180351780-17A3 and Android 139A170-A1A0 pass the *argument*
+    # through unchanged except for an idle, promoted sword starfruit.
+    # TakeDamage has its own inlined copy. Do not apply this twice.
+    b = IL()
+    b.op(THIS).field(0x4B1).op(0x1F, 49).branch(NE, "unchanged")
+    b.op(THIS).field(0x4D2).branch(TRUE, "unchanged")
+    b.op(THIS).field(0x4B4).op(ZERO).branch(LE, "unchanged")
+    b.op(ARG1).number(.7).op(0x5A, RET)
+    return b.label("unchanged").op(ARG1, RET).bytes()
+
+
 def replacements(parent):
     return {
         0x0D1: ("AttackRange.Clone", 3, 0, clone_range()),
@@ -400,6 +412,7 @@ def replacements(parent):
         # Android 1394a08 checks Unity's object lifetime before Update_Color.
         0x34D: ("Plant.FixedUpdate", 2, 0, IL().op(THIS).field(0x4F3).invoke(IMPLICIT)
                 .op(*parent[0x3EB82:0x3EBF3]).bytes()),
+        0x379: ("Plant.Hurt_FinalDamageReduction", 2, 0, final_damage_reduction()),
         0x37D: ("Plant.NumericalInitialize_FromCard", 4, 0x110002BD, plant_data(parent[0x43C2C:0x43DB6])),
         0x476: ("Zombie.SetColor", 6, 0, set_color()),
         0x63A: ("MainUIController.LoadData", 3, 0, menu_data(parent[0x83718:0x83779])),

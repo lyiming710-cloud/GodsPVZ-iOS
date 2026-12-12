@@ -17,6 +17,11 @@ public static partial class GodsPVZGameplayAuditR28
     static readonly HashSet<int> parityKinds = new HashSet<int>();
     static int parityLevel;
     static bool ExtraControls => Environment.GetEnvironmentVariable("GODSPVZ_PARITY_SCENE")=="controls";
+    static bool Garden => Environment.GetEnvironmentVariable("GODSPVZ_PARITY_SCENE")=="garden";
+    static MonoBehaviour plantedCherry;
+    static GameObject cherryHud;
+    static bool cherryOwned;
+    static int cherryX,cherryY;
     static void ParityMark(string what, string detail) {
         Event(what,0,0,0,detail);
         Screenshot(what);
@@ -25,6 +30,17 @@ public static partial class GodsPVZGameplayAuditR28
     static string ParityGrid(object o) => F(o,"gridX")+","+F(o,"gridY");
     static string ParityPos(object o) => F(o,"fX")+","+F(o,"fY")+","+F(o,"fZ");
     static void ParitySample() {
+        if(ExtraControls&&!cherryOwned) {
+            var live=ParityPlant(2);
+            var hp=Read(live,"UI_HP") as GameObject;
+            if(live!=null&&Visible(hp)&&ReferenceEquals(Read(Read(live,"hpUIController"),"plant"),live)) {
+                plantedCherry=live;
+                cherryHud=hp;
+                cherryOwned=true;
+                cherryX=Int(live,"GridX");cherryY=Int(live,"GridY");
+                ParityMark("cherry_live","plant="+Instance(live)+" hud="+Instance(hp)+" cell="+cherryX+","+cherryY);
+            }
+        }
         foreach(var z in All("Zombie")) {
             int id=Instance(z);
             var state=F(z,"healthPoint")+"/"+F(z,"armor1Point")+"/"+F(z,"armor2Point");
@@ -138,6 +154,7 @@ public static partial class GodsPVZGameplayAuditR28
         ParityTouch(driver,"Continue",release,cancel?TouchPhase.Canceled:TouchPhase.Ended);
         yield return .6;
         bool placed=device?All("Device").Any(d=>Int(d,"ID")==id&&ParityGrid(d)==x+","+y):Int(ParityPlant(id),"GridX")==x&&Int(ParityPlant(id),"GridY")==y;
+        if(id==2&&!device&&cherryOwned)placed=cherryX==x&&cherryY==y;
         bool clear=!Live(Read(mm,"cardOfBankOnHand"));
         CheckNow(key,aligned&&clear&&(blocked?!shown&&!placed:shown&&placed!=cancel),"shown="+shown+" cell="+aligned+" placed="+placed+" clear="+clear);
         ParityMark(key+"_after","placed="+placed+" clear="+clear+" release="+release+
@@ -149,6 +166,55 @@ public static partial class GodsPVZGameplayAuditR28
         world.y=Number(z,"fY")+Number(z,"fH")*.30f;
         ScreenPoint(world,out var pt);
         return pt;
+    }
+    static IEnumerable<double> WaitForParityCard(int id) {
+        var card=ParityCard(id);
+        if(Int(card,"cardState")==0) {
+            Event("CONTROLLED_INITIAL_TIMER",Instance(card),0,0,"plant="+id+" elapsed="+F(card,"alTime")+" cd="+F(card,"cdTime"));
+            FixtureSet(card,"alTime",Number(card,"cdTime")-.20f);
+        }
+        for(int i=0;i<32&&Int(card,"cardState")!=2;i++)yield return .25;
+    }
+    static IEnumerable<double> GardenRun(MonoBehaviour board,MonoBehaviour drag) {
+        foreach(var pos in new[]{(4,2,5),(1,2,3),(3,3,3),(5,2,2),(6,2,4),(7,1,3)}) {
+            foreach(double w in WaitForParityCard(pos.Item1))yield return w;
+            foreach(double w in ParityDrag(board,drag,pos.Item1,pos.Item2,pos.Item3,false,false))yield return w;
+            var p=ParityPlant(pos.Item1);
+            if(p!=null)ParityMark("garden_"+pos.Item1,"order="+F(p,"order")+" hp="+F(p,"healthPoint")+" state="+F(p,"state")+" attack="+F(p,"attackPoint"));
+        }
+        var mage=ParityPlant(5);
+        if(mage!=null) {
+            var level=mage.GetType().GetMethod("ElementLevelUp",BF);
+            var cold=Enum.ToObject(level.GetParameters()[0].ParameterType,0);
+            Event("CONTROLLED_ELEMENT",Instance(mage),0,0,"invoke cold level callbacks to stage 2");
+            for(int i=0;i<2&&Int(mage,"elementLv")<2;i++)level.Invoke(mage,new object[]{cold,1});
+            yield return .65;
+            ParityMark("mage_2","lv="+F(mage,"elementLv")+" interval="+F(mage,"talentMaxTicking"));
+            CheckNow("mage_2_interval",Int(mage,"elementLv")==2&&Number(mage,"talentMaxTicking")==8,F(mage,"talentMaxTicking"));
+        }
+        var sun=ParityPlant(1);
+        var nut=ParityPlant(3);
+        if(nut!=null&&sun!=null) {
+            float hp=Number(nut,"maxHealthPoint");
+            FixtureSet(nut,"healthPoint",hp*.5f);
+            float before=Number(nut,"healthPoint");
+            Event("CONTROLLED_HEAL",Instance(sun),0,Instance(nut),"half-health nut, invoke production event");
+            float atk=Convert.ToSingle(sun.GetType().GetMethod("GetATK",BF).Invoke(sun,null));
+            sun.GetType().GetMethod("PlantProduct",BF).Invoke(sun,null);
+            float delta=Number(nut,"healthPoint")-before;
+            string info="order="+F(sun,"order")+" atk="+atk+" hp="+before+" delta="+delta;
+            ParityMark("sunflower_production",info);
+            CheckNow("production_heal",Int(sun,"order")>0&&Math.Abs(delta-Math.Min(atk*1.2f,hp-before))<.01f,info);
+        }
+        yield return 3;
+        var mortar=ParityPlant(4);
+        if(mortar!=null)ParityMark("mortar_later","state="+F(mortar,"state")+" elapsed="+F(mortar,"characteristicTicking")+" attackable="+F(mortar,"attackable"));
+        for(int tick=0;tick<22;tick++) {
+            if(mage!=null)Event("MAGE_TICK",Instance(mage),0,0,F(mage,"talentTicking")+" icicles="+All("Projectile").Count(p=>Int(p,"ID")==20));
+            yield return .65;
+        }
+        ParityMark("garden_end","plants="+String.Join(",",All("Plant").Where(p=>Bool(p,"isOnField")).Select(p=>F(p,"ID"))));
+        yield return 1;
     }
     static IEnumerable<double> ExtraControlRun(MonoBehaviour board,MonoBehaviour drag,GameObject host) {
         foreach(double wait in ParityDrag(board,drag,0,2,3,false,false))yield return wait;
@@ -206,12 +272,13 @@ public static partial class GodsPVZGameplayAuditR28
         }
         yield return 1;
         var card=ParityCard(2);
+        foreach(double w in WaitForParityCard(2))yield return w;
         foreach(double wait in ParityDrag(board,drag,2,2,4,false,false))yield return wait;
-        var cherry=ParityPlant(2);
-        if(cherry!=null) {
-            var hud=Read(cherry,"UI_HP") as GameObject;
-            bool owned=Visible(hud)&&ReferenceEquals(Read(Read(cherry,"hpUIController"),"plant"),cherry);
-            ParityMark("cherry_live","plant="+Instance(cherry)+" hud="+Instance(hud)+" owned="+owned+" card="+Instance(card));
+        yield return .35;
+        var cherry=plantedCherry;
+        CheckNow("cherry_hud_was_visible",cherryOwned,"linked health bar observed="+cherryOwned);
+        if(cherryOwned) {
+            var hud=cherryHud;
             yield return 2;
             if(cherry!=null&&Bool(cherry,"isOnField")) {
                 Event("CONTROLLED_EXPLOSION",Instance(cherry),0,0,"Invoke the original explosion callback directly");
@@ -221,7 +288,7 @@ public static partial class GodsPVZGameplayAuditR28
             ObserveBank();
             bool visible=BankPoint(card,out _,out _)&&Visible(Read(card,"cardFace"));
             string info="plant="+Live(cherry)+" hud="+Live(hud)+" face="+visible+" state="+F(card,"cardState")+" cd="+F(card,"alTime")+"/"+F(card,"cdTime");
-            CheckNow("cherry_hud_destroyed",owned&&!Live(cherry)&&!Live(hud),info);
+            CheckNow("cherry_hud_destroyed",!Live(cherry)&&!Live(hud),info);
             CheckNow("cherry_card_returned",ReferenceEquals(card,ParityCard(2))&&visible&&(Int(card,"cardState")==0||Int(card,"cardState")==2),info);
             ParityMark("cherry_retired",info);
             yield return 2;
@@ -262,7 +329,7 @@ public static partial class GodsPVZGameplayAuditR28
         Call(prep,"SeedChoose");
         yield return 1;
         var chooser=Find("SeedChooserScreen");
-        foreach(int id in new[]{7,0,2,4}) {
+        foreach(int id in Garden?new[]{7,1,3,4,5,6}:new[]{7,0,2,4}) {
             var card=All("Card_Choose").FirstOrDefault(c=>Int(c,"plantID")==id&&Read(c,"seedChooserScreen")!=null);
             if(card!=null&&!Bool(card,"isChosen"))Call(card,"ChooseThis");
             yield return .25;
@@ -323,8 +390,9 @@ public static partial class GodsPVZGameplayAuditR28
         for(int wait=0;wait<24&&Int(ParityCard(7),"cardState")!=2;wait++)yield return .3;
         ObserveBank();
         ParityMark("start_bank",String.Join(",",All("Card").Select(c=>F(c,"cardPlantType")+"/"+F(c,"cardDeviceType"))));
-        if(ExtraControls) {
-            foreach(double wait in ExtraControlRun(board,drag,host))yield return wait;
+        if(Garden||ExtraControls) {
+            var scene=Garden?GardenRun(board,drag):ExtraControlRun(board,drag,host);
+            foreach(double wait in scene)yield return wait;
             yield break;
         }
         int row=parityLevel==2?3:5;
