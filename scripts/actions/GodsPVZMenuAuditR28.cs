@@ -165,7 +165,7 @@ public static partial class GodsPVZGameplayAuditR28
         // OS window re-decoration can move the viewport after the initial
         // calibration. Use the actual pointer position before each test click.
         if(Vector2.Distance(Input.mousePosition,point)>3f) {
-            if(++menuMoves>4)throw new InvalidOperationException("Could not align the cursor with "+action);
+            if(++menuMoves>8)throw new InvalidOperationException("Could not align the cursor with "+action);
             Request(point,"align pointer for "+action,click:false);
             throw new MenuRetry();
         }
@@ -660,7 +660,7 @@ public static partial class GodsPVZGameplayAuditR28
                 // Play-mode domain reload can recreate the floating Game View.
                 // Let its layout settle before translating X11 coordinates.
                 View();
-                menuCalibrationFrame=Time.frameCount+14;
+                menuCalibrationFrame=Time.frameCount+26;
                 Save();return;
             }
             if(!report.os_input_calibrated) {

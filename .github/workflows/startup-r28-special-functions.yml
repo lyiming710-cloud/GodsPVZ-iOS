@@ -471,6 +471,7 @@ jobs:
               test "$DESKTOP_DLL" = "e5c6c7b1453fb9af0e186ea5fa367a3cb5587ed8d69025f8575962e1f6bb64ca"
               python3 scripts/actions/restore_startup_r28_confirm_atlas.py --project "$PROJECT"
               cp scripts/actions/GodsPVZRecordedParityR28.cs "$PROJECT/Assets/Editor/"
+              cp scripts/actions/GodsPVZTouchFrameR28.cs "$PROJECT/Assets/GodsPVZRuntime/"
             fi
           fi
           echo "GODSPVZ_GAMEPLAY_CANDIDATE_SHA256=$DESKTOP_DLL" >> "$GITHUB_ENV"
