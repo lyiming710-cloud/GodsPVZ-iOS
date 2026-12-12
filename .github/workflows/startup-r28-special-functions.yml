@@ -27,6 +27,9 @@ name: Startup R28 plant and zombie special functions - scoped real Unity
       almanac_regression:
         type: boolean
         default: false
+      snow_only:
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -561,7 +564,9 @@ jobs:
         xvfb-run -a -s '-screen 0 1600x1000x24' "$UNITY" -batchmode -quit -force-glcore -projectPath "$PROJECT" -executeMethod GodsPVZSpecialAuditR28.PrepareResources -logFile "$OUT/evidence/desktop-resources.log"
         if [ "$GODSPVZ_MENU_CASES" = recorded_parity ]; then
           result=0
-          for scene in R2 R1 almanac; do
+          scenes=(R2 R1 almanac)
+          if [ '${{ inputs.snow_only }}' = true ]; then scenes=(R2); fi
+          for scene in "${scenes[@]}"; do
             cases=recorded_parity
             if [ "$scene" = almanac ]; then cases=r28_armor2_display,r28_skill_display; fi
             output="$OUT/desktop-parity-$scene"

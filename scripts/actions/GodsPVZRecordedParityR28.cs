@@ -109,13 +109,17 @@ public static partial class GodsPVZGameplayAuditR28
             CheckNow(key+"_begin",false,why+" "+F(card,"cardState"));yield break;
         }
         var mm=Read(board,"mouseManager");
-        var end=ParityCell(board,x,y);
+        Vector2 end=ParityCell(board,x,y);
         bool shown=false,aligned=false;
         int samples=0;
         string actual="";
         for(int i=1;i<=10;i++){
-            var pt=Vector2.Lerp(point,end,i/10f);
+            float progress=i/10f;
             FixtureSet(touchFrame,"Sample",(Action)(()=>{
+                // The snowy board pans while the detail page closes. Keep
+                // targeting the live object rather than its old screen pixel.
+                end=ParityCell(board,x,y);
+                var pt=Vector2.Lerp(point,end,progress);
                 ParityTouch(driver,"Continue",pt,TouchPhase.Moved);
                 var preview=Read(mm,device?"devicePrefabPreview":"plantPrefabPreview") as Component;
                 shown=preview!=null&&preview.gameObject.activeSelf;
@@ -129,12 +133,14 @@ public static partial class GodsPVZGameplayAuditR28
         ParityMark(key+"_preview","requested "+x+","+y+" actual "+actual+" visible="+shown+" samples="+samples+" end="+end);
         yield return .5;
         FixtureSet(touchFrame,"Sample",null);
-        ParityTouch(driver,"Continue",end,cancel?TouchPhase.Canceled:TouchPhase.Ended);
+        var release=ParityCell(board,x,y);
+        ParityTouch(driver,"Continue",release,cancel?TouchPhase.Canceled:TouchPhase.Ended);
         yield return .6;
         bool placed=device?All("Device").Any(d=>Int(d,"ID")==id&&ParityGrid(d)==x+","+y):Int(ParityPlant(id),"GridX")==x&&Int(ParityPlant(id),"GridY")==y;
         bool clear=!Live(Read(mm,"cardOfBankOnHand"));
         CheckNow(key,aligned&&clear&&(blocked?!shown&&!placed:shown&&placed!=cancel),"shown="+shown+" cell="+aligned+" placed="+placed+" clear="+clear);
-        ParityMark(key+"_after","placed="+placed+" clear="+clear);
+        ParityMark(key+"_after","placed="+placed+" clear="+clear+" release="+release+
+            " actual devices="+String.Join(" ",All("Device").Where(d=>Int(d,"ID")==id).Select(d=>ParityGrid(d))));
     }
     static IEnumerable<double> ParityRun() {
         var save=CurrentSave();
@@ -253,13 +259,20 @@ public static partial class GodsPVZGameplayAuditR28
             if(Bool(board,"onDetailPage"))Call(board,"Fold_DetailPage",true,true);
         }
         if(parityLevel==2) {
-            var ice=All("Device").Where(d=>Number(d,"icePoint")>0&&Int(d,"gridX")>=4&&Int(d,"gridX")<=8&&Int(d,"gridY")>1&&Int(d,"gridY")<=5)
-                .OrderBy(d=>Int(d,"gridX")).ThenBy(d=>Int(d,"gridY")).FirstOrDefault();
+            yield return 2;
+            var ice=All("Device").Where(d=>Number(d,"icePoint")>0&&Int(d,"gridX")>=4&&Int(d,"gridX")<=9&&Int(d,"gridY")>1&&Int(d,"gridY")<=7)
+                .Where(d=>!Live(Read(Call(board,"GetGrid",Int(d,"gridX")-1,Int(d,"gridY")),"device_common")))
+                .OrderBy(d=>Int(d,"gridY")==row).ThenBy(d=>Int(d,"gridX")).FirstOrDefault();
             if(ice!=null&&ParityCard(9,true)!=null) {
                 int x=Int(ice,"gridX"),y=Int(ice,"gridY");
                 var cell=Call(board,"GetGrid",x,y);
+                var fireCard=ParityCard(9,true);
+                int stock=Int(Read(fireCard,"deviceData"),"number");
                 Event("ICE_BEFORE",Instance(ice),0,0,ParityGrid(ice)+" ice="+F(ice,"icePoint")+" type="+F(ice,"ID")+" common="+Instance(Read(cell,"device_common"))+" bottom="+Instance(Read(cell,"device_bottom")));
                 foreach(double wait in ParityDrag(board,drag,9,x,y,true,false,true))yield return wait;
+                CheckNow("blocked_drop_preserves_ice_and_card",Instance(Read(cell,"device_common"))==Instance(ice)&&
+                    Int(fireCard,"cardState")==2&&Int(Read(fireCard,"deviceData"),"number")==stock,
+                    "slot="+Instance(Read(cell,"device_common"))+" state="+F(fireCard,"cardState")+" stock="+stock);
                 float initialIce=Number(ice,"icePoint");
                 foreach(double wait in ParityDrag(board,drag,9,x-1,y,true,false))yield return wait;
                 yield return 4;
@@ -270,6 +283,10 @@ public static partial class GodsPVZGameplayAuditR28
                     yield return 1.8;
                     ParityMark("controlled_ice_hit_"+hit,"ice="+F(ice,"icePoint")+" health="+F(ice,"healthPoint")+" broken="+F(ice,"broken")+" field="+F(ice,"isOnField")+" common="+Instance(Read(cell,"device_common")));
                 }
+                yield return 2;
+                CheckNow("broken_device_releases_its_grid",!Live(ice)||Instance(Read(cell,"device_common"))!=Instance(ice),
+                    "common="+Instance(Read(cell,"device_common"))+" old="+Instance(ice));
+                ParityMark("post_break","common="+Instance(Read(cell,"device_common"))+" bottom="+Instance(Read(cell,"device_bottom")));
             } else CheckNow("campfire_and_ice_present",false,"ice="+Instance(ice)+" card="+Instance(ParityCard(9,true)));
         }
         yield return 8;
