@@ -20,14 +20,25 @@ class ProjectileManager {
 }
 class Grid { public Plant plant_bottom,plant_common,plant_sheath,plant_top; }
 partial class Skill { public int ID=1; public void Awake(Plant p,Zombie z,Projectile shot,Damage d){} }
-class Buff { public string name; public int buffType; public float duration; }
+class Buff {
+    public string name;
+    public int buffType;
+    public float duration;
+    public bool original;
+    public Plant originalPlant;
+    public List<Buff> childBuffs=new();
+    public float ComputingIncrement(float n,string stat)=>VikingCases.Increment(this,n,stat);
+}
 class StatsIncreased(string stat,float value,bool relative):Buff {
-    public string key=stat; public float amount=value; public bool percent=relative;
+    public string valueName=stat;
+    public bool multi=relative;
     public float value=value;
+    public float ComputingIncrementS(float n,string stat)=>VikingCases.Child(this,n,stat);
 }
 class BuffManager {
     public StatsIncreased FindStatsIncreased(string key)=>added.OfType<StatsIncreased>().SingleOrDefault(b=>b.name==key);
-    public List<Buff> added=new();
+    public List<Buff> buffs=new();
+    public List<Buff> added=>buffs;
     public void AddBuff(Buff b)=>added.Add(b);
     public float GetIncrement(float n,string stat)=>0;
 }
@@ -47,8 +58,11 @@ partial class Plant {
     public Damage GetDamage(Projectile p,int id,int special)=>TalentCases.hit(this,p,id,special);
     public void PC_NutknightTaunt()=>taunts++;
     public void PC_SSI_KillEvent(Zombie target)=>throw new InvalidOperationException("unexpected sword dispatch");
-    public void PC_ChompervikingUpdateBarrels(){}
-    public void Healed(float amount,Plant source)=>healthPoint+=amount;
+    public void PC_ChompervikingUpdateBarrels()=>refreshBarrel?.Invoke(this);
+    public void Healed(float amount,Plant source) {
+        if(healCallback==null)healthPoint+=amount;
+        else healCallback(this,amount,source);
+    }
 }
 static class TalentCases {
     public static Func<Plant,Projectile,int,int,Damage> hit;
@@ -119,7 +133,7 @@ static class TalentCases {
         Test(bow.buffManager.added.Count==0,"other faction");
         pea.clique=1;trigger(pea);
         var buff=(StatsIncreased)bow.buffManager.added.Single();
-        Test(other.buffManager.added.Count==0&&pea.buffManager.added.Count==0&&buff.key=="As"&&buff.amount==.15f&&buff.duration==10&&buff.percent,"crossbow buff");
+        Test(other.buffManager.added.Count==0&&pea.buffManager.added.Count==0&&buff.valueName=="As"&&buff.value==.15f&&buff.duration==10&&buff.multi,"crossbow buff");
         Test(hit(bow,shot,24,0).penetrationVigour==20&&hit(bow,shot,25,0).penetrationVigour==20,"crossbow");
         var old=Replay.Load<Func<Plant,float,float>>(oldDll,0x379);
         var reduction=Replay.Load<Func<Plant,float,float>>(dll,0x379);

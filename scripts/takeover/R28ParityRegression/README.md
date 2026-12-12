@@ -34,6 +34,33 @@ by file number including unused entries. Replaying the tables does not
 establish that every entry is usable or that every effect runs in a scene.
 See [plant findings](PLANTS.md) for the source comparisons and scope.
 
+For the Viking Chomper use the same DLL and the original PC skill directory.
+
+```powershell
+dotnet run --project Replay.csproj "-p:CecilPath=C:/path/to/Mono.Cecil.dll" -- --viking C:/path/to/candidate.dll C:/path/to/Raw/jsons/PlantData/Skills
+```
+
+The 65 Viking assertions cover target classification, wine storage, the
+animation callback, gauge updates, healing, cold and the nine levels of skill
+19. The fixture invokes the callback explicitly and captures the requested
+sprite. Only the recorded Unity scene can show if the animation reaches that
+callback during actual play.
+
+For source animation comparisons, use Python with UnityPy, PyYAML and
+zstandard. The command reads the PC player assets and the R3 preimport
+archive without unpacking them to the project. It writes
+`plant-animation-deltas.json` and prints separate controller results,
+including the two unused mushroom controllers.
+
+```powershell
+python compare_plant_controllers.py C:/path/to/GodsPVZ_Data/resources.assets C:/path/to/r3-artifact.zip C:/path/to/report
+```
+
+Path IDs are specific to the PC 1.0.2 release. Numeric comparisons round
+to five decimal places. Event object references are compared for presence.
+The check excludes curve keys, texture content, sound playback and changes
+made after the R3 project is imported.
+
 These tests cover the specific interactions in the fixture. They supply the
 armor amounts and collision boxes, and do not simulate Unity timing, actual
 enemy attributes, renderer state or operating-system touch delivery.

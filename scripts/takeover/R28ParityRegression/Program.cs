@@ -8,6 +8,10 @@ using C = Mono.Cecil;
 // Do not translate branches, float arithmetic, exception clauses or locals.
 static class Replay {
     static Type Scope(C.TypeReference t) => t.FullName switch {
+        "System.String"=>typeof(string), "System.Single[]"=>typeof(float[]), "System.Object[]"=>typeof(object[]),
+        "System.Collections.Generic.List`1<System.Object>"=>typeof(List<object>),
+        "System.Collections.Generic.List`1<Buff>"=>typeof(List<Buff>),
+        "System.Collections.Generic.List`1/Enumerator<Buff>"=>typeof(List<Buff>.Enumerator),
         "System.IntPtr"=>typeof(IntPtr), "System.Object"=>typeof(object), "Zombie[]"=>typeof(Zombie[]),
         "System.Collections.Generic.List`1<SkillData>"=>typeof(List<SkillData>),
         "UnityEngine.Vector3[]"=>typeof(Vector3[]),
@@ -22,6 +26,7 @@ static class Replay {
         "System.Collections.Generic.List`1<Element>"=>typeof(List<Element>),
         "System.Collections.Generic.List`1<Team>"=>typeof(List<Team>),
         "System.Collections.Generic.List`1<UnityEngine.GameObject>"=>typeof(List<GameObject>),
+        "System.Collections.Generic.List`1<UnityEngine.Sprite>"=>typeof(List<Sprite>),
         "System.Collections.Generic.List`1<Zombie>"=>typeof(List<Zombie>),
         "System.Collections.Generic.List`1/Enumerator<Element>"=>typeof(List<Element>.Enumerator),
         "System.Collections.Generic.List`1/Enumerator<Zombie>"=>typeof(List<Zombie>.Enumerator),
@@ -71,6 +76,7 @@ static class Replay {
 }
 
 class Element {
+    public float burstTime;
     public float point=10; public int type=0;
     public Element(){}
     public Element(int t,float n,Damage source,bool active){type=t;point=n;}
@@ -117,7 +123,7 @@ struct Vector3(float x,float y,float z) {public float x=x,y=y,z=z;public static 
 struct Color(float r,float g,float b,float a) {public float r=r,g=g,b=b,a=a;}
 record struct Vector2(float x,float y);
 class Sprite {}
-class Image { public Sprite sprite{get;set;} }
+class Image { public Sprite sprite{get;set;} public float fillAmount{get;set;} }
 class Transform:Component {
     public Vector3 position{get;set;}
     public Image image=new();
@@ -178,6 +184,7 @@ class Projectile:Component {
     public void Collision_Zombie(Zombie z)=>victim=z;
 }
 class Zombie:Component {
+    public void DestroyZombie()=>destroyed=true;
     public float healthPoint;
     public int armor2Type;
     public bool ashes;
@@ -227,6 +234,10 @@ class PrepareUIController {
 static class Program {
     static void Must(bool b,string name) {if(!b)throw new Exception(name);}
     static void Main(string[] args) {
+        if(args.Length==3&&args[0]=="--viking") {
+            VikingCases.Run(args[1],args[2]);
+            return;
+        }
         var (baseline,current)=(args[0],args[1]);
         TalentCases.Run(baseline,current);
         if(args.Length==3) SkillTables.Run(current,args[2]);
