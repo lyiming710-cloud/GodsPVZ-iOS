@@ -208,6 +208,29 @@ public static partial class GodsPVZGameplayAuditR28
             foreach(double wait in ObserveViking(board,drag))yield return wait;
         } finally { Time.maximumDeltaTime=original; }
     }
+    // Isolate just the two exit times on the actual imported controller.
+    // The temporary Animator has no Plant, no renderers and no game events.
+    static void ProbeVikingExits(Animator source) {
+        foreach(bool trigger in new[]{false,true})foreach(float delta in new[]{.12f,.32f}) {
+            var go=new GameObject("Viking transition timing sample");
+            var a=go.AddComponent<Animator>();
+            a.cullingMode=AnimatorCullingMode.AlwaysAnimate;
+            a.fireEvents=false;
+            a.runtimeAnimatorController=source.runtimeAnimatorController;
+            a.Update(0);
+            a.Play("Base Layer.attack",0,.84f);
+            a.Update(0);
+            var from=a.GetCurrentAnimatorStateInfo(0);
+            if(trigger)a.SetTrigger("DevourTrigger");
+            a.Update(delta);
+            var current=a.GetCurrentAnimatorStateInfo(0);
+            var to=a.IsInTransition(0)?a.GetNextAnimatorStateInfo(0):current;
+            string destination=to.IsName("devour")?"devour":to.IsName("idle")?"idle":to.IsName("attack")?"attack":to.shortNameHash.ToString();
+            Event("EXIT_SAMPLE",0,0,0,"attack="+from.IsName("attack")+" from="+from.normalizedTime+" delta="+delta+
+                " trigger="+trigger+" normalized="+current.normalizedTime+" to="+destination);
+            UnityEngine.Object.Destroy(go);
+        }
+    }
     static IEnumerable<double> ObserveViking(MonoBehaviour board,MonoBehaviour drag) {
         // R-1 column 9 contains an unarmored flag zombie next to the peas.
         // Use real attack acquisition and animation events; never supply a target or set wine.
@@ -222,6 +245,24 @@ public static partial class GodsPVZGameplayAuditR28
         string baseline=VikingBuff(p,out float a0,out float s0);
         ParityMark("viking_spawn",baseline+" order="+F(p,"order")+" skill="+F(skill,"name")+" duration="+F(skill,"duration")+
             " expected="+tuning[0]+"/"+tuning[1]);
+        ProbeVikingExits((Animator)Read(p,"animator"));
+        // Start the skill at placement so the 15 s effect fits before a lane leak.
+        if(Int(skill,"chargedLayer")==0) {
+            float elapsed=Number(skill,"maxChargeTicking")-Number(skill,"chargeTicking")+.1f;
+            Event("CONTROLLED_CHARGE",Instance(p),0,0,"elapsed="+elapsed);
+            Call(p,"SkillTryCharging",elapsed);
+        }
+        Call(board,"Unfold_DetailPage",p,true);
+        yield return .85;
+        int before=Int(p,"numOfSkillBeenUsed");
+        Call(Find("Plant_DetaiPage"),"Trigger_PlantSkill");
+        yield return 1;
+        if(p==null){CheckNow("viking_skill",false,"plant removed");yield break;}
+        string effect=VikingBuff(p,out float a1,out float s1);
+        ParityMark("viking_active",effect+" uses="+F(p,"numOfSkillBeenUsed"));
+        CheckNow("viking_both_buffs",Int(p,"numOfSkillBeenUsed")==before+1&&Bool(p,"skillOngoing")&&
+            Math.Abs(a1-a0-tuning[0])<.0001f&&Math.Abs(s1-s0-tuning[1])<.0001f,effect);
+        if(Bool(board,"onDetailPage"))Call(board,"Fold_DetailPage",true,true);
         float limit=Time.time+10f;
         while(p!=null&&Number(p,Wine)<=0&&Time.time<limit&&!Bool(board,"isFinished"))yield return .05;
         if(p==null){CheckNow("viking_wait_for_barrel",false,"plant died before storage");yield break;}
@@ -245,26 +286,9 @@ public static partial class GodsPVZGameplayAuditR28
             ParityMark("viking_recovered",outcome);
         } else CheckNow("fatal_setup",false,"not enough wine, no injected barrel");
         if(p==null)yield break;
-        yield return .65;
-        if(Int(skill,"chargedLayer")==0) {
-            float elapsed=Number(skill,"maxChargeTicking")-Number(skill,"chargeTicking")+.1f;
-            Event("CONTROLLED_CHARGE",Instance(p),0,0,"elapsed="+elapsed);
-            Call(p,"SkillTryCharging",elapsed);
-        }
-        Call(board,"Unfold_DetailPage",p,true);
-        yield return .85;
-        int before=Int(p,"numOfSkillBeenUsed");
-        Call(Find("Plant_DetaiPage"),"Trigger_PlantSkill");
-        yield return 1;
-        if(p==null){CheckNow("viking_skill",false,"plant removed");yield break;}
-        string effect=VikingBuff(p,out float a1,out float s1);
-        ParityMark("viking_active",effect+" uses="+F(p,"numOfSkillBeenUsed"));
-        CheckNow("viking_both_buffs",Int(p,"numOfSkillBeenUsed")==before+1&&Bool(p,"skillOngoing")&&
-            Math.Abs(a1-a0-tuning[0])<.0001f&&Math.Abs(s1-s0-tuning[1])<.0001f,effect);
-        if(Bool(board,"onDetailPage"))Call(board,"Fold_DetailPage",true,true);
         limit=Time.time+Number(skill,"duration")+1;
-        while(p!=null&&Bool(p,"skillOngoing")&&Time.time<limit&&!Bool(board,"isFinished"))yield return .25;
-        if(Bool(board,"isFinished")&&p!=null&&Bool(p,"skillOngoing")){
+        while(p!=null&&Bool(p,"skillOngoing")&&Time.time<limit&&!Bool(board,"isFinished")&&!Bool(board,"isFailed"))yield return .25;
+        if((Bool(board,"isFinished")||Bool(board,"isFailed"))&&p!=null&&Bool(p,"skillOngoing")){
             CheckNow("uninterrupted_skill_window",false,"level finished with "+F(p,"skillRemainTime")+" skill seconds remaining");
             yield break;
         }
@@ -488,11 +512,11 @@ public static partial class GodsPVZGameplayAuditR28
         } while(board==null||!Bool(board,"gameStart")||Bool(board,"gamePause")||Bool(board,"cardBankHidden"));
         report.board_started=true;
         if(Viking) {
-            // This single-plant scene needs the full 15 s skill window. Only
-            // delay the initial formation outside row 2 in this disposable copy.
+            // waitingTime only gates stationary zombies. Keep the other lanes
+            // still in this recording, including units that have begun walking.
             foreach(var z in All("Zombie").Where(z=>Int(z,"gridY")!=2)) {
-                Event("CONTROLLED_LANE_WAIT",Instance(z),0,0,"outside target row, wait="+F(z,"waitingTime")+" -> 60");
-                FixtureSet(z,"waitingTime",60f);
+                Event("CONTROLLED_LANE_HOLD",Instance(z),0,0,"outside target row, stiffness="+F(z,"stiffnessTime")+" -> 60");
+                FixtureSet(z,"stiffnessTime",60f);
             }
         }
         var sun=Read(board,"sunManager");
