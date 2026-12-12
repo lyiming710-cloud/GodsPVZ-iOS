@@ -12,6 +12,8 @@ import struct
 from restore_startup_r28_prepare_team import (
     Body, align, SECTION, INDEX_AND_TEAM, BUTTON_COUNT, BUTTON_ITEM, TRANSFORM,
     CHILD, LABEL, SET_TEXT, TEAM_BUTTONS, CURRENT_TEAM, TEAM_NAME, PROP_CHOOSER,
+    PLAYER_SAVE, DEFAULT_TEAM, TEAM_ID, TEAMS, TEAM_ITEM, SAVED_TEAM_ID,
+    TEAM_COUNT, SEED_CHOOSER,
 )
 
 PARENT = "3deeec10401d6facca463987749614976175548864eee2378d475b9b9aae4412"
@@ -318,27 +320,100 @@ def first_plant():
     return b.op(ARG1, THIS, ZERO).method(0x23E).call(0x060004C2).op(RET).bytes()
 
 
+def element_color(original):
+    # 135c484..135c48c returns white immediately for exactly zero.
+    # Negative values, or an absent zombie/element, continue to the plant.
+    b = IL().op(*original[:0x27]).branch(FALSE, "plant")
+    b.op(*original[0x29:0x32]).branch(FALSE, "plant")
+    b.op(L1).field(0x147).number(0).branch(EQ, "white")
+    b.op(*original[0x34:0x9F]).label("white").op(L0, RET)
+    b.label("plant").op(*original[0xA1:0x132])
+    # The compiled difference 0.3f - 0.2f is one ULP above literal 0.1f.
+    return b.token(0x3DCCCCCE).op(*original[0x136:]).bytes()
+
+
+def counter_position():
+    # 13f4820..13f4a44. All four alignments have distinct pivots.
+    # Keep a one-percent inset for the anchors only.
+    b = IL().op(ARG1).switch(0, 1, 2, 3).op(RET)
+    for corner, alignment in enumerate((257, 1025, 260, 1028)):
+        x, y = corner >> 1, 1 - (corner & 1)
+        b.label(corner).op(THIS).field(0xA1F).op(0x20).token(alignment).call(0x0A0002FA)
+        for setter, inset in ((0x305, False), (0x384, True), (0x385, True), (0x386, False)):
+            b.op(THIS).field(0xA20)
+            for component in (x, y):
+                b.number((.01, .99)[component] if inset else component)
+            b.op(0x73).token(0x0A00051F).call(0x0A000000 | setter)
+        b.op(RET)
+    return b.bytes()
+
+
+def select_team(restore_default):
+    # PC 1803a7627 / 1803a7805, Android 13de1dc / 13debf4. Opening the
+    # screen reads the saved ID. Only a matching manual selection writes it.
+    b = IL().op(THIS)
+    if restore_default:
+        b.op(THIS).field(PLAYER_SAVE).field(DEFAULT_TEAM)
+    else:
+        b.op(ARG1)
+    b.store(TEAM_ID).op(ZERO, S0).branch(BR, "test")
+    b.label("item").op(THIS).field(PLAYER_SAVE).field(TEAMS).op(L0).call(TEAM_ITEM).op(S1)
+    b.op(0x12, 1).field(SAVED_TEAM_ID).op(THIS).field(TEAM_ID).branch(NE, "next")
+    b.op(THIS, L1).store(CURRENT_TEAM)
+    if not restore_default:
+        b.op(THIS).field(PLAYER_SAVE).op(THIS).field(TEAM_ID).store(DEFAULT_TEAM)
+    b.label("next").op(L0, ONE, 0x58, S0)
+    b.label("test").op(L0, THIS).field(PLAYER_SAVE).field(TEAMS).call(TEAM_COUNT).branch(LT, "item")
+    b.op(THIS, THIS).field(CURRENT_TEAM).method(0x680)
+    return b.op(THIS).field(SEED_CHOOSER).method(0x6B4).op(RET).bytes()
+
+
+def preview_plant():
+    # 1366e18..1366ee0 tests the Unity object (including destroyed previews).
+    b = IL().op(THIS).field(0x23D).op(NULL).invoke(NOT_NULL).branch(FALSE, "done")
+    b.op(THIS).field(0x23C).op(THIS).field(0x234).op(THIS).field(0x235).method(0x3B4)
+    b.branch(FALSE, "hide")
+    b.op(THIS).field(0x23D).call(GAME_OBJECT).op(ONE).call(SET_ACTIVE)
+    b.op(THIS).field(0x230).field(0x3B4).op(THIS).field(0x234).op(THIS).field(0x235)
+    b.method(0x15B).op(S0, THIS).field(0x23D).call(COMPONENT_TRANSFORM)
+    for axis, offset in ((0x0A00001D, 57), (0x0A00008B, 44)):
+        b.op(0x12, 0, 0x7B).token(axis).number(offset).op(0x58)
+    b.number(0).op(0x73).token(0x0A00009C).call(0x0A000038).op(RET)
+    b.label("hide").op(THIS).field(0x23D).call(GAME_OBJECT).op(ZERO).call(SET_ACTIVE)
+    return b.label("done").op(RET).bytes()
+
+
 def replacements(parent):
     return {
         0x0D1: ("AttackRange.Clone", 3, 0, clone_range()),
+        0x128: ("ElementManager.GetElementColor", 5, 0x110000F0, element_color(parent[0x148F8:0x14A4C])),
         0x240: ("SavesManager.InitializeNewPlantSaveList", 3, 0, first_plant()),
         0x2EB: ("Card..ctor", 2, 0, card_ctor()),
         0x171: ("BoardManager.LoadBoard", 3, 0x11000121, load_board()),
         0x1C2: ("MouseManager.Update", 4, 0x1100016A, mouse_update(parent[0x1DF20:0x1DFFF])),
+        0x1C5: ("MouseManager.Update_PlantPrefabOnField", 4, 0x110000A4, preview_plant()),
         0x1CD: ("MouseManager.FollowMouse_PrefabOnHand", 4, 0, follow_prefab()),
         0x1CE: ("MouseManager.FollowMouse_SkillCrosshairs", 2, 0x11000175, follow_skill()),
         0x296: ("Grid.CanPlanting", 3, 0, can_plant()),
         0x2C4: ("Board.GetGrid", 2, 0, get_grid()),
         0x2EC: ("Card.PlantData.LoadData", 4, INDEX_AND_TEAM, card_data(parent[0x364CC:0x3657C])),
+        # Android 1394a08 checks Unity's object lifetime before Update_Color.
+        0x34D: ("Plant.FixedUpdate", 2, 0, IL().op(THIS).field(0x4F3).invoke(IMPLICIT)
+                .op(*parent[0x3EB82:0x3EBF3]).bytes()),
         0x37D: ("Plant.NumericalInitialize_FromCard", 4, 0x110002BD, plant_data(parent[0x43C2C:0x43DB6])),
         0x476: ("Zombie.SetColor", 6, 0, set_color()),
         0x63A: ("MainUIController.LoadData", 3, 0, menu_data(parent[0x83718:0x83779])),
         0x63B: ("MainUIController.AdventureButtonOnClick", 2, INDEX_AND_TEAM, adventure(parent[0x8377A:0x83793])),
         0x63D: ("MainUIController.ButtonBleep", 3, 0, button_sound(True)),
         0x63E: ("MainUIController.ButtonDownPlayClip", 3, 0, button_sound(False)),
+        # The two callers own the selection. LoadTeam itself only refreshes the UI.
+        0x680: ("PrepareUIController.LoadTeam", 4, INDEX_AND_TEAM, parent[0x18A7250:0x18A72D2]),
+        0x688: ("PrepareUIController.SelectTeam", 2, INDEX_AND_TEAM, select_team(False)),
+        0x689: ("PrepareUIController.SetDefaultChooseList", 2, INDEX_AND_TEAM, select_team(True)),
         0x68D: ("PrepareUIController.Unfold_TeamList", 2, INDEX_AND_TEAM, team_list(True)),
         0x68E: ("PrepareUIController.Fold_TeamList", 2, INDEX_AND_TEAM, team_list(False)),
         0x6BA: ("SeedChooserScreen.SeedBankInitialize", 3, 0x1100050F, seed_bank()),
+        0x7D3: ("TMPro.Examples.TMP_UiFrameRateCounter.Set_FrameCounter_Position", 3, 0, counter_position()),
     }
 
 
@@ -425,6 +500,22 @@ def fix_dispatch(result, methods):
     methods["0x06000846"] = "FTRuntime.SwfClip.UpdatePropBlock"
 
 
+def armor_flow(parent, start, post, remaining):
+    # PC 180363bbe / 18036409e (ARM 13ac00c / 13ac498). A blocked
+    # hit returns false before enumerating elements. The normal leave
+    # from the try must skip that return and commit the remainder first.
+    flags, stack, size, token = struct.unpack_from("<HHII", parent, start)
+    code = bytearray(parent[start + 12:start + 12 + size])
+    code[post - 0x6F] = 0x31  # ble.s -> return false
+    code[post - 0x0F] += 2    # leave.s -> damage.damagePoint = remaining
+    code[post:post] = IL().op(ZERO, RET, ARG1, remaining).store(0x123).bytes()
+    # All inserted instructions follow the finally. Preserve its original
+    # small exception clause, including the exclusive handler end.
+    eh = align(start + 12 + size, 4)
+    return (struct.pack("<HHII", flags, stack, len(code), token) + code
+            + bytes(-len(code) % 4) + parent[eh:eh + 16])
+
+
 def restore(parent):
     if hashlib.sha256(parent).hexdigest() != PARENT:
         raise ValueError("Expected the R28 preparation and collision candidate")
@@ -437,6 +528,15 @@ def restore(parent):
         struct.pack_into("<I", result, row, virtual + len(result) - raw)
         result.extend(struct.pack("<HHII", 0x3013, stack, len(code), locals_token) + code)
         methods[f"0x0600{rid:04X}"] = name
+    for rid, name, start, post, remaining in (
+        (0x45C, "Hurt_Normal", 0x56F00, 0x8D, L0),
+        (0x45E, "Hurt_Throughout", 0x57088, 0x8F, L1),
+    ):
+        result.extend(bytes(align(len(result), 4) - len(result)))
+        row = METHOD_TABLE + (rid - 1) * 16
+        struct.pack_into("<I", result, row, virtual + len(result) - raw)
+        result.extend(armor_flow(parent, start, post, remaining))
+        methods[f"0x0600{rid:04X}"] = "Zombie." + name
     for rid, (name, start, pos, patch) in EDITS.items():
         result[start + pos:start + pos + len(patch)] = patch
         methods[f"0x0600{rid:04X}"] = name
