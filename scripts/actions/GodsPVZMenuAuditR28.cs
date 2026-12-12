@@ -303,14 +303,14 @@ public static partial class GodsPVZGameplayAuditR28
                 FixtureSet(saved,"level",level);
             });
             steps.Add(OpenAlmanacPlant(4));
-            steps.Add(()=>{
-                var page=PlantDetail();
-                page.GetType().GetMethod("SetLevelUpPreview",BF).Invoke(page,new object[]{preview});
-            });
+            for(int value=level;value<preview;value++)
+                steps.Add(PathTap("/LvUp/LevelSelector/NextLevel"));
             steps.Add(ObserveMenu("digits-"+level+"-to-"+preview,()=>{
                 CheckLevelDigits("levelText",level);
                 CheckLevelDigits("targetLevlText",preview);
             }));
+            // 054A consumes Back to cancel the preview, then closes the page.
+            if(level!=preview)steps.Add(Tap("ClosePlantDetial","AlmanacUIController"));
             steps.Add(Tap("ClosePlantDetial","AlmanacUIController"));
         }
         steps.Add(PathTap("/PlantHome/Return"));

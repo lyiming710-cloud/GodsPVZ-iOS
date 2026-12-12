@@ -16,6 +16,16 @@ MAIN_MENU_SPRITES = {
     "WarehouseKey_0": ((0, 0, 178, 130), (0, 3.026751)),
 }
 
+# PC 1.0.2 resources.assets, full source rectangles and tight-mesh offsets.
+# Daytime0 and Secretforest already have their original center in R3.
+BOARD_BACKGROUNDS = {
+    "Snowfield": ((0, 0, 2048, 827), (23.07612, 0)),
+    "DarkSnowfield": ((0, 0, 2048, 827), (168.07613, 31.07612)),
+    "Daytime": ((0, 0, 2048, 790), (0, 19.07612)),
+    "Night": ((0, 0, 2048, 790), (0, 18.07612)),
+    "Twilight": ((0, 0, 2048, 790), (0, 19.07612)),
+}
+
 # The nine original plant portrait sprites in resources.assets share a
 # 450x750 design rectangle. Their visible art occupies a smaller atlas rect.
 PLANT_PORTRAIT_BOTTOM_PADDING = {
@@ -60,6 +70,19 @@ def restore_menu_sprites(project: Path) -> None:
         restore_sprite_bounds(portraits / (name + ".asset"), (0, 0, 450, 750), (0, padding))
 
 
+def restore_board_backgrounds(project: Path) -> None:
+    folder = project / "Assets/Resources/sprites/board/background"
+    for name, (rect, offset) in BOARD_BACKGROUNDS.items():
+        # Both the exported Sprite and the PNG importer register the same
+        # Resources path. A pivot relative to the trimmed area shifts the
+        # full PNG while the map, device and touch coordinates stay put.
+        restore_sprite_bounds(folder / (name + ".asset"), rect, offset)
+        meta = folder / (name + ".png.meta")
+        source = meta.read_text(encoding="utf-8")
+        source = re.sub(r"(?m)^  spritePivot: [^\n]+", "  spritePivot: {x: 0.5, y: 0.5}", source)
+        meta.write_text(source, encoding="utf-8")
+
+
 def restore_dynamic_font_atlases(project: Path) -> None:
     # The original fzyh and fzcq atlases are readable 8192x8192 Alpha8
     # Texture2D assets. Do not let the PNG importer compress their glyph data.
@@ -82,4 +105,5 @@ if __name__ == "__main__":
     parser.add_argument("--project", type=Path, required=True)
     args = parser.parse_args()
     restore_menu_sprites(args.project)
+    restore_board_backgrounds(args.project)
     restore_dynamic_font_atlases(args.project)

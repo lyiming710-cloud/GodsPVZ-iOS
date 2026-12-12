@@ -587,6 +587,16 @@ public static partial class GodsPVZGameplayAuditR28
         }
         if(parityLevel==2) {
             yield return 2;
+            // Confirm which sprite actually won the Resources lookup. The R3
+            // export includes both a standalone asset and an imported PNG.
+            var fieldRenderer=(SpriteRenderer)Read(board,"background");
+            var snow=fieldRenderer.sprite;
+            Vector2 pivot=snow.pivot;
+            CheckNow("r2_original_backdrop",snow.name=="Snowfield"&&
+                Mathf.Abs(pivot.x-1024)<.01f&&Mathf.Abs(pivot.y-413.5f)<.01f&&
+                Mathf.Abs(snow.pixelsPerUnit-.4338983f)<.00001f,
+                snow.name+" pivot="+pivot.ToString("F3")+" ppu="+snow.pixelsPerUnit+
+                " origin="+fieldRenderer.transform.position+" camera="+Camera.main.transform.position);
             var ice=All("Device").Where(d=>Number(d,"icePoint")>0&&Int(d,"gridX")>=4&&Int(d,"gridX")<=9&&Int(d,"gridY")>1&&Int(d,"gridY")<=7)
                 .Where(d=>!Live(Read(Call(board,"GetGrid",Int(d,"gridX")-1,Int(d,"gridY")),"device_common")))
                 .OrderBy(d=>Int(d,"gridY")==row).ThenBy(d=>Int(d,"gridX")).FirstOrDefault();
