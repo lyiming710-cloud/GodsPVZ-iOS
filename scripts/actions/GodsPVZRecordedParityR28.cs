@@ -16,6 +16,7 @@ public static partial class GodsPVZGameplayAuditR28
     static readonly HashSet<int> parityShots = new HashSet<int>();
     static readonly HashSet<int> parityKinds = new HashSet<int>();
     static int parityLevel;
+    static bool ExtraControls => Environment.GetEnvironmentVariable("GODSPVZ_PARITY_SCENE")=="controls";
     static void ParityMark(string what, string detail) {
         Event(what,0,0,0,detail);
         Screenshot(what);
@@ -64,7 +65,7 @@ public static partial class GodsPVZGameplayAuditR28
                 report.limits.Add("No physical touch, unlock or fair-play result. Bolt/HP timestamps alone do not establish causality.");
                 paritySteps=ParityRun().GetEnumerator();
             }
-            if(now-parityStarted>170)throw new TimeoutException("Parity scene exceeded 170s");
+            if(now-parityStarted>225)throw new TimeoutException("Parity scene exceeded 225s");
             if(report.board_started)ParitySample();
             if(InputPending()||now<parityDue)return;
             if(paritySteps.MoveNext())parityDue=now+paritySteps.Current;
@@ -142,20 +143,107 @@ public static partial class GodsPVZGameplayAuditR28
         ParityMark(key+"_after","placed="+placed+" clear="+clear+" release="+release+
             " actual devices="+String.Join(" ",All("Device").Where(d=>Int(d,"ID")==id).Select(d=>ParityGrid(d))));
     }
-    static IEnumerable<double> ParityRun() {
-        var save=CurrentSave();
-        var main=Find("MainUIController");
-        View();
-        report.original_config_sha256=Sha(Path.Combine(Application.streamingAssetsPath,"jsons/BoardData/Config/Rescue",parityLevel+".json"));
-        ParityMark("menu","save="+F(save,"playerName")+" level="+F(save,"adventureLevel"));
+    static Vector2 ControlAim(Component z) {
+        var world=z.transform.position;
+        world.x=Number(z,"fX");
+        world.y=Number(z,"fY")+Number(z,"fH")*.30f;
+        ScreenPoint(world,out var pt);
+        return pt;
+    }
+    static IEnumerable<double> ExtraControlRun(MonoBehaviour board,MonoBehaviour drag,GameObject host) {
+        foreach(double wait in ParityDrag(board,drag,0,2,3,false,false))yield return wait;
+        var sniper=ParityPlant(0);
+        var mm=Read(board,"mouseManager");
+        if(sniper!=null) {
+            yield return 1;
+            Call(board,"Unfold_DetailPage",sniper,true);
+            yield return .9;
+            var skill=Read(sniper,"skill");
+            int before=Int(sniper,"numOfSkillBeenUsed");
+            if(Int(skill,"chargedLayer")==0) {
+                float elapsed=Number(skill,"maxChargeTicking")-Number(skill,"chargeTicking")+.1f;
+                Event("CONTROLLED_CHARGE",Instance(sniper),0,0,"elapsed="+elapsed);
+                Call(sniper,"SkillTryCharging",elapsed);
+            }
+            yield return .9;
+            var driver=(MonoBehaviour)host.AddComponent(TypeNamed("GodsPVZR28SkillDrag"));
+            driver.enabled=false;
+            var button=Read(Find("Plant_DetaiPage"),"skillButton") as Component;
+            var target=All("Zombie").Where(z=>Int(z,"ID")==10&&Bool(z,"isOnBoard")&&!Bool(z,"isDying")&&!Bool(z,"isDied"))
+                .OrderBy(z=>Math.Abs(Number(z,"fX")-399)+Math.Abs(Number(z,"fY")+106)).FirstOrDefault();
+            var start=button==null?Vector2.zero:UiPoint(button.gameObject);
+            string setup="button="+start+" charge="+F(skill,"chargedLayer")+" seek="+F(skill,"needManualSeek")+" target="+Instance(target);
+            ParityMark("sniper_button",setup);
+            bool begun=target!=null&&button!=null&&(bool)ParityTouch(driver,"TryBegin",start,TouchPhase.Began);
+            CheckNow("skill_button_arms_drag",begun,setup+" hand="+F(mm,"handItemType"));
+            if(begun) {
+                float progress=0;
+                var end=ControlAim(target);
+                FixtureSet(touchFrame,"Sample",(Action)(()=>{
+                    if(target!=null)end=ControlAim(target);
+                    ParityTouch(driver,"Aim",Vector2.Lerp(start,end,progress),TouchPhase.Moved);
+                }));
+                for(int i=1;i<=12;i++){progress=i/12f;yield return .08;}
+                yield return .5;
+                var cursor=Read(mm,"plantSkillCrosshairs") as GameObject;
+                Vector2 observed=default;
+                bool shown=Visible(cursor)&&ScreenPoint(cursor.transform.position,out observed);
+                CheckNow("sniper_reticle_tracks",shown&&Vector2.Distance(end,observed)<3,"aim="+end+" actual="+observed);
+                ParityMark("sniper_reticle","target="+Instance(target)+" pos="+ParityPos(target)+" highlighted="+F(target,"selected_Bright"));
+                yield return .55;
+                FixtureSet(touchFrame,"Sample",null);
+                ParityTouch(driver,"Aim",end,TouchPhase.Ended);
+                bool bound=target!=null&&ReferenceEquals(Read(sniper,"targetZombie"),target);
+                Event("SNIPER_BIND",Instance(sniper),0,Instance(target),"matched="+bound+" actual="+Instance(Read(sniper,"targetZombie")));
+                yield return 1.6;
+                string info="target="+bound+" uses="+before+" -> "+F(sniper,"numOfSkillBeenUsed")+" hand="+F(mm,"handItemType");
+                CheckNow("sniper_release_uses_skill",bound&&Int(sniper,"numOfSkillBeenUsed")==before+1&&!Live(cursor),info);
+                ParityMark("sniper_release",info);
+                yield return 2;
+            }
+            if(Live(Read(mm,"skillOnHandOwnerPlant")))Call(mm,"DropDownAll");
+            if(Bool(board,"onDetailPage"))Call(board,"Fold_DetailPage",true,true);
+        }
         yield return 1;
-        Call(main,"AdventureButtonOnClick");
+        var card=ParityCard(2);
+        foreach(double wait in ParityDrag(board,drag,2,2,4,false,false))yield return wait;
+        var cherry=ParityPlant(2);
+        if(cherry!=null) {
+            var hud=Read(cherry,"UI_HP") as GameObject;
+            bool owned=Visible(hud)&&ReferenceEquals(Read(Read(cherry,"hpUIController"),"plant"),cherry);
+            ParityMark("cherry_live","plant="+Instance(cherry)+" hud="+Instance(hud)+" owned="+owned+" card="+Instance(card));
+            yield return 2;
+            if(cherry!=null&&Bool(cherry,"isOnField")) {
+                Event("CONTROLLED_EXPLOSION",Instance(cherry),0,0,"Invoke the original explosion callback directly");
+                Call(cherry,"Explode");
+            }
+            yield return 3;
+            ObserveBank();
+            bool visible=BankPoint(card,out _,out _)&&Visible(Read(card,"cardFace"));
+            string info="plant="+Live(cherry)+" hud="+Live(hud)+" face="+visible+" state="+F(card,"cardState")+" cd="+F(card,"alTime")+"/"+F(card,"cdTime");
+            CheckNow("cherry_hud_destroyed",owned&&!Live(cherry)&&!Live(hud),info);
+            CheckNow("cherry_card_returned",ReferenceEquals(card,ParityCard(2))&&visible&&(Int(card,"cardState")==0||Int(card,"cardState")==2),info);
+            ParityMark("cherry_retired",info);
+            yield return 2;
+        }
+    }
+    static IEnumerable<double> OpenParityPreparation() {
+        for(int n=0;n<80&&Find("MainUIController")==null;n++)yield return .25;
+        yield return 1;
+        Call(Find("MainUIController"),"AdventureButtonOnClick");
         yield return .7;
         Call(Find("AdventureScreen"),"RescueButtonOnClick");
         yield return .7;
         Call(All("LevelItem").Single(c=>Int(c,"level")==parityLevel),"Click");
         for(int n=0;n<80&&Find("PrepareUIController")==null;n++)yield return .25;
         yield return 1.3;
+    }
+    static IEnumerable<double> ParityRun() {
+        var save=CurrentSave();
+        View();
+        report.original_config_sha256=Sha(Path.Combine(Application.streamingAssetsPath,"jsons/BoardData/Config/Rescue",parityLevel+".json"));
+        ParityMark("menu","save="+F(save,"playerName")+" level="+F(save,"adventureLevel"));
+        foreach(double wait in OpenParityPreparation())yield return wait;
         var prep=Find("PrepareUIController");
         ParityMark("prepare_entry",ParityTeam(prep));
         var prop=Read(prep,"propChooseSystem");
@@ -191,6 +279,29 @@ public static partial class GodsPVZGameplayAuditR28
         yield return .8;
         ParityMark("restore_team",ParityTeam(prep)+" prop="+F(Read(slot,"propSave"),"ID"));
         CheckNow("team_restore",Int(prep,"teamID")==1&&((IEnumerable)Read(prep,"card_ChooseList")).Cast<object>().Any(c=>Int(c,"plantID")==7),ParityTeam(prep));
+        if(ExtraControls) {
+            int old=Instance(prep);
+            Call(prep,"ReturnMain");
+            yield return 1;
+            foreach(double wait in OpenParityPreparation())yield return wait;
+            prep=Find("PrepareUIController");
+            slot=((IList)Read(Read(prep,"propChooseSystem"),"prop_s"))[0];
+            var ids=((IEnumerable)Read(prep,"card_ChooseList")).Cast<object>().Select(c=>Int(c,"plantID")).Where(id=>id>=0);
+            string detail=ParityTeam(prep)+" prop="+F(Read(slot,"propSave"),"ID")+" old="+old+" new="+Instance(prep);
+            ParityMark("reopen",detail);
+            CheckNow("new_preparation_restores_selection",old!=Instance(prep)&&Int(prep,"teamID")==1&&
+                ids.SequenceEqual(new[]{7,0,2,4})&&Int(Read(slot,"propSave"),"ID")==0,detail);
+            yield return 1;
+            if(!ids.SequenceEqual(new[]{7,0,2,4})) {
+                // Retain the failed re-entry. Select the cards again only for independent combat checks.
+                Call(prep,"SeedChoose");
+                yield return 1;
+                foreach(var card in All("Card_Choose").Where(c=>Read(c,"seedChooserScreen")!=null&&new[]{7,0,2,4}.Contains(Int(c,"plantID"))&&!Bool(c,"isChosen")))
+                    Call(card,"ChooseThis");
+                Call(Find("SeedChooserScreen"),"Determine");
+                yield return 1;
+            }
+        }
         Call(prep,"GameStart");
         yield return 1.5;
         MonoBehaviour board;
@@ -212,6 +323,10 @@ public static partial class GodsPVZGameplayAuditR28
         for(int wait=0;wait<24&&Int(ParityCard(7),"cardState")!=2;wait++)yield return .3;
         ObserveBank();
         ParityMark("start_bank",String.Join(",",All("Card").Select(c=>F(c,"cardPlantType")+"/"+F(c,"cardDeviceType"))));
+        if(ExtraControls) {
+            foreach(double wait in ExtraControlRun(board,drag,host))yield return wait;
+            yield break;
+        }
         int row=parityLevel==2?3:5;
         foreach(double wait in ParityDrag(board,drag,7,2,row,false,true))yield return wait;
         foreach(double wait in ParityDrag(board,drag,7,2,row,false,false))yield return wait;

@@ -7,6 +7,11 @@ on:
       - .github/workflows/startup-r28-special-functions.yml
       - scripts/actions/GodsPVZRecordedParityR28.cs
   workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [all, snow, controls]
+        default: all
 permissions:
   contents: read
   actions: read
@@ -18,5 +23,5 @@ jobs:
       desktop_ui: true
       desktop_menu: true
       almanac_regression: true
-      snow_only: true
+      recording_suite: ${{ inputs.suite || 'controls' }}
     secrets: inherit

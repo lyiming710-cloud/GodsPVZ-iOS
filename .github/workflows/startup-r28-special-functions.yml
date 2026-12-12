@@ -27,9 +27,9 @@ name: Startup R28 plant and zombie special functions - scoped real Unity
       almanac_regression:
         type: boolean
         default: false
-      snow_only:
-        type: boolean
-        default: false
+      recording_suite:
+        type: string
+        default: all
 permissions:
   contents: read
   actions: read
@@ -547,6 +547,7 @@ jobs:
         GODSPVZ_POSTPLAY_ROUTE: ${{ inputs.desktop_followup && 'desktop_followup' || 'desktop_reload_save' }}
         GODSPVZ_MENU_CASES: ${{ inputs.cases }}
         GODSPVZ_RECORD_SNIPER: ${{ (inputs.cases == 'natural_campaign_earned_rescue' || inputs.cases == 'recorded_parity') && '1' || '0' }}
+        RECORDING_SUITE: ${{ inputs.recording_suite }}
         GODSPVZ_RESCUE_RECORDED_PLAY: ${{ inputs.rescue_recorded_play && '1' || '0' }}
         GODSPVZ_PLANT_HUD_REGRESSION: ${{ inputs.plant_hud_regression && '1' || '0' }}
         GODSPVZ_ALMANAC_FIXTURE: ${{ inputs.almanac_regression && format('{0}/scripts/actions/fixtures/r28-almanac/PlayerSaves.json', github.workspace) || '' }}
@@ -565,7 +566,12 @@ jobs:
         if [ "$GODSPVZ_MENU_CASES" = recorded_parity ]; then
           result=0
           scenes=(R2 R1 almanac)
-          if [ '${{ inputs.snow_only }}' = true ]; then scenes=(R2); fi
+          case "$RECORDING_SUITE" in
+            snow) scenes=(R2) ;;
+            controls) scenes=(controls) ;;
+            all) scenes+=(controls) ;;
+            *) exit 64 ;;
+          esac
           for scene in "${scenes[@]}"; do
             cases=recorded_parity
             if [ "$scene" = almanac ]; then cases=r28_armor2_display,r28_skill_display; fi
