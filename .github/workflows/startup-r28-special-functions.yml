@@ -121,16 +121,11 @@ jobs:
         path: ${{ runner.temp }}/stage9-startup-r2/r3-cache
     - name: Restore recorded test input from the pinned R3 cache
       if: inputs.cases == 'recorded_parity'
-      uses: actions/cache@v4
-      id: recorded-input
+      uses: actions/cache/restore@v4
       with:
+        fail-on-cache-miss: true
         key: r28-preimport-${{ env.R3_SHA256 }}
         path: ${{ runner.temp }}/stage9-startup-r2/r3-cache
-    - name: Recover expired preimport artifact from original R3 parts
-      if: inputs.cases == 'recorded_parity' && steps.recorded-input.outputs.cache-hit != 'true'
-      run: |
-        python3 -m pip install --disable-pip-version-check -q gdown==5.2.0
-        python3 scripts/actions/recover_r28_preimport.py "$RUNNER_TEMP/stage9-startup-r2/r3-cache"
     - name: Reconstruct exact R3 project
       shell: bash
       run: "set -euo pipefail\nOUT=\"$RUNNER_TEMP/stage9-startup-r2\"\nE=\"$OUT/evidence\"\nmapfile -t R3_ARCHIVES < <(find\

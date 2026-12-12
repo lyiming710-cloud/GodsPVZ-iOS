@@ -185,7 +185,6 @@ public static partial class GodsPVZGameplayAuditR28
             yield return .55;
         } while(board==null||!Bool(board,"gameStart")||Bool(board,"gamePause")||Bool(board,"cardBankHidden"));
         report.board_started=true;
-        var mm=Read(board,"mouseManager");
         var sun=Read(board,"sunManager");
         Event("CONTROLLED_SUN",0,0,0,F(sun,"sunPoint")+" -> 3800 for placement isolation");
         FixtureSet(sun,"sunPoint",3800);
@@ -193,12 +192,25 @@ public static partial class GodsPVZGameplayAuditR28
         var drag=(MonoBehaviour)host.AddComponent(TypeNamed("GodsPVZR28PlantDrag"));
         drag.enabled=false;
         yield return 1.8;
+        for(int wait=0;wait<24&&Int(ParityCard(7),"cardState")!=2;wait++)yield return .3;
         ObserveBank();
         ParityMark("start_bank",String.Join(",",All("Card").Select(c=>F(c,"cardPlantType")+"/"+F(c,"cardDeviceType"))));
         int row=parityLevel==2?3:5;
         foreach(double wait in ParityDrag(board,drag,7,2,row,false,true))yield return wait;
         foreach(double wait in ParityDrag(board,drag,7,2,row,false,false))yield return wait;
         var heavy=ParityPlant(7);
+        if(heavy==null&&ParityCard(7)!=null) {
+            // Keep the failed drag observation. Probe combat independently
+            // using the game's two-click route if the gesture failed.
+            var mm=Read(board,"mouseManager");
+            if(Live(Read(mm,"cardOfBankOnHand")))Call(mm,"DropDownAll");
+            Call(ParityCard(7),"CardOnClick");
+            yield return .35;
+            if(CompletePlantHand(mm))Request(PlantingPoint(),"secondary two-click combat setup");
+            yield return .8;
+            heavy=ParityPlant(7);
+            ParityMark("bank_click_fallback","plant="+Instance(heavy));
+        }
         if(heavy!=null) {
             yield return 6;
             Call(board,"Unfold_DetailPage",heavy,true);
